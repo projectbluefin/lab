@@ -1,6 +1,7 @@
 # Local LLM inference for hive-contribute (docs/skills/hive-contribute/SKILL.md).
-# exo-0 serves the Ornith worker; ghost serves its Ornith advisor.
-# Each keeps one Ornith model resident. Tuned flags live in llm-d-presets.
+# exo-0 serves the Qwen4 worker; ghost serves its Qwen4 advisor. The served
+# model id stays `ornith` so the hive-contribute OMP catalog and recipes are a
+# drop-in. Each keeps one Qwen4 model resident. Tuned flags live in llm-d-presets.
 # Keep replicas: 1 here so each WaitForFirstConsumer PVC binds on first sync; toggle with
 # `just contribute-on/off` (replicas are ignored by testing-lab-infra).
 # Recreate: one amd.com/gpu and an RWO PVC deadlock a rolling update.
@@ -37,19 +38,25 @@ data:
   presets.ini: |
     version = 1
 
-    ; Shared server flags for the Ornith worker and advisor.
+    ; Shared server flags for the Qwen4 worker and advisor. `ornith` is the
+    ; serving alias kept from the previous model so hive-contribute is a drop-in.
+    ; Qwen4's 20B per-layer n-gram table is only kept off the resident set when
+    ; mmap is enabled (default auto); the old load-mode=none would forbid it.
     [*]
     no-mmproj = true
     n-gpu-layers = 999
     flash-attn = on
-    load-mode = none
+    load-mode = mmap
+    lazy-mode = auto
     parallel = 1
     threads = 12
-    temp = 0.6
+    temp = 1.0
+    top-p = 0.95
+    top-k = 20
 
     [ornith]
-    hf-repo = ornith-ai/Ornith-1.5-35B-A3B-GGUF
-    hf-file = Ornith-1.5-35B-Q6_K.gguf
+    hf-repo = ggml-org/Qwen4-35B-A3B-GGUF
+    hf-file = Qwen4-35B-A3B-Q6_K.gguf
     ctx-size = 262144
     cache-ram = 512
     reasoning-budget = 3600
@@ -57,7 +64,7 @@ data:
     batch-size = 1024
     ubatch-size = 1024
     spec-type = draft-mtp
-    spec-draft-n-max = 1
+    spec-draft-n-max = 3
     load-on-startup = true
 ---
 apiVersion: v1
@@ -124,7 +131,11 @@ spec:
         fsGroup: 0
       containers:
       - name: modelserver
-        image: ghcr.io/ggml-org/llama.cpp:server-vulkan-b11151
+        # Upstream publishes the Docker image on a daily schedule, so b12973 (the
+        # first build with the Qwen4 tokenizer/template fixes) has no ghcr tag.
+        # This tag is the b12973 Vulkan release binaries over server-vulkan-b12949
+        # (releases/download/b12973/llama-b12973-bin-ubuntu-vulkan-x64.tar.gz).
+        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b12973
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: false
@@ -246,7 +257,11 @@ spec:
         fsGroup: 0
       containers:
       - name: modelserver
-        image: ghcr.io/ggml-org/llama.cpp:server-vulkan-b11151
+        # Upstream publishes the Docker image on a daily schedule, so b12973 (the
+        # first build with the Qwen4 tokenizer/template fixes) has no ghcr tag.
+        # This tag is the b12973 Vulkan release binaries over server-vulkan-b12949
+        # (releases/download/b12973/llama-b12973-bin-ubuntu-vulkan-x64.tar.gz).
+        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b12973
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: false

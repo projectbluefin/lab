@@ -2,7 +2,7 @@
 name: hive-contribute
 description: >
   Use when launching, attaching to, draining, or troubleshooting Hive
-  contributors on the lab, changing their Ornith configuration, or verifying
+  contributors on the lab, changing their Qwen4 configuration, or verifying
   that a dedicated review gates publication.
 metadata:
   context7-sources:
@@ -18,7 +18,7 @@ metadata:
 ## When to Use
 
 Use when launching, observing, or stopping the lab contributors or changing
-their local Ornith model, publication gate, or deterministic tooling.
+their local Qwen4 model, publication gate, or deterministic tooling.
 
 ## When NOT to Use
 
@@ -35,11 +35,12 @@ General cluster administration belongs to the relevant cluster operations skill.
 
 | Piece | Where | Manifest |
 |---|---|---|
-| `llm-d/llm-d-exo-0`, exo-0, NodePort 30800 | Ornith worker and dedicated reviewer on exo-0 | `manifests/llm-d.yaml` |
-| `llm-d/llm-d-ghost`, ghost, NodePort 30801 | Ornith worker and dedicated reviewer on ghost | `manifests/llm-d.yaml` |
+| `llm-d/llm-d-exo-0`, exo-0, NodePort 30800 | Qwen4 worker and dedicated reviewer on exo-0 | `manifests/llm-d.yaml` |
+| `llm-d/llm-d-ghost`, ghost, NodePort 30801 | Qwen4 worker and dedicated reviewer on ghost | `manifests/llm-d.yaml` |
 | StatefulSet `contribute/contribute-reviewed` | One contributor per node with hard pod anti-affinity; `spec.nodeName` seeds that node's model URL | `manifests/contribute.yaml` |
 
-Both lanes use `lab-worker/ornith`, served with one slot per node. A lane
+Both lanes use `lab-worker/ornith` (the Qwen4 35B-A3B serving alias), served
+with one slot per node. A lane
 reviews only after its worker has handed off a commit; no per-turn advisor or
 cross-node requests. Both pods share one Hive registration but set distinct
 `HIVE_SESSION` values from their pod names. Separate sessions allow separate
@@ -48,17 +49,15 @@ leases; the hub still decides whether each session is eligible for work.
 ## Use
 
 The canonical recipes are in `docs/skills/hive-contribute/contribute.just`.
-The workstation's chezmoi `dot_justfile` delegates there, keeping its Reef
-registration default (`~/.config/hive/contributor.tunaos-lab.env`). The Lab
-Justfile's `set fallback := true` lets Just find that home file when invoked
-from the repo. Point `lab_contribute` in the wrapper at the checkout containing
-the dual-review launcher. Do not replace the home Justfile with the raw Lab recipe.
+The Lab Justfile imports that file, so `just contribute` from the checkout uses
+the canonical implementation. The workstation's separate home Justfile is not
+updated by this repository; run these commands from the lab checkout.
 
 ```bash
 just contribute on       # warm both nodes and launch the pair, or attach to a running pair
 just contribute models   # warm both native-window servers without Hive registration or leases
 just contribute attach   # attach without making changes on the cluster
-just contribute status   # node/pod state and Ornith slots, no inference
+just contribute status   # node/pod state and Qwen4 slots, no inference
 just contribute off      # release both GPUs once contributors are drained and stopped
 just contribute-learning-save
 ```
@@ -152,16 +151,20 @@ image may omit its standalone executable.
 - `argo-cluster-read` excludes secrets, so Argo workflow pods cannot read the
   contribute Secret. Keep it that way.
 - Preset INI values cannot start with whitespace (llama.cpp `common/preset.cpp`
-  skips `ws` after `=`), so Ornith's reasoning-budget message lost its leading space.
-- Pinned llama.cpp build: `server-vulkan-b11151`. Its native MTP path reuses
-  target weights; enable it with `spec-type = draft-mtp` and
-  `spec-draft-n-max = 1` in the Ornith preset. The cached official Q6_K file
-  contains a draft head (`blk.40.*`); without MTP the server ignores those
-  tensors. Do not set a separate draft-model path: that loads another model.
-  Verify `/slots?model=ornith` reports `speculative: true` and compare the
-  response's `timings.predicted_per_second` and draft acceptance counters.
-  Source: [pinned MTP initialization](https://github.com/ggml-org/llama.cpp/blob/b11151/common/speculative.cpp#L2532-L2588).
-- Keep the Ornith preset's `ctx-size` and the OMP catalog's `contextWindow`
+  skips `ws` after `=`), so the reasoning-budget message lost its leading space.
+- Pinned llama.cpp build: `server-vulkan-b12973`. Qwen4 support, including the
+  `qwen4` tokenizer pre-tokenizer and compact reasoning layout, landed after the
+  last upstream per-build container image, so the lab registry tag contains the
+  official b12973 Vulkan release binaries. Qwen4 ships its MTP head as a
+  separate `mtp-` sidecar in `ggml-org/Qwen4-35B-A3B-GGUF`; `spec-type =
+  draft-mtp` auto-downloads it and `spec-draft-n-max = 3` matches the model
+  card. Do not set a separate draft-model path. Verify `/slots?model=ornith`
+  reports `speculative: true` and compare the response's
+  `timings.predicted_per_second` and draft acceptance counters.
+- Qwen4's 20B per-layer n-gram table stays on disk only with
+  `load-mode = mmap` and `lazy-mode = auto`. `load-mode = none` would force the
+  table resident and break the 52 GiB pod limit.
+- Keep the `ornith` preset's `ctx-size` and the OMP catalog's `contextWindow`
   in sync. Check `GET /props?model=ornith` (`default_generation_settings.n_ctx`)
   and `GET /slots?model=ornith` on each endpoint. Canary changes with a cold
   prompt beyond the old window, not just a successful model load. Check
@@ -212,11 +215,11 @@ edits `~/.config/hive/contributor.env`.
 - A disposable OMP catalog with unknown reasoning support probes multiple
   effort levels on first use. Set the reviewer-only model's catalog
   `reasoning: false` to avoid those extra requests; the llama.cpp preset
-  controls Ornith's native reasoning. Confirm the adapter sends exactly one
+  controls Qwen4's native reasoning. Confirm the adapter sends exactly one
   inference request using a disposable endpoint, not a busy GPU.
 - `400 model name=ornith is not running` in a contributor pane: the router
   evicted a model as idle between admitting a request and proxying it, because
-  requests for the other model arrived at the same time. It persists in b11151
+  requests for the other model arrived at the same time. It was observed in b11151
   despite upstream #29217. OMP does not retry a 400, so the session stops.
   Unstick it with `kubectl -n contribute exec contribute-<n> -c contribute -- tmux send-keys -t contributor '<continue message>' Enter`.
   Avoid overlapping requests for the two models: never send manual requests to
@@ -249,7 +252,7 @@ Worker and reviewer transcripts are ephemeral; export them before shutdown
 `reviewer`). The relay's evidence volume is for compact redacted review records only.
 Auto-Learn is enabled for workers only. A dedicated reviewer starts with
 no Auto-Learn or worker skills. Auto-Learn writes managed skills, never
-Ornith weights; review captured lessons before restoring them on both nodes.
+Qwen4 weights; review captured lessons before restoring them on both nodes.
 
 ## Verification
 
@@ -257,7 +260,7 @@ Check the actual prompt with a disposable OMP `--mode rpc --no-session`
 instance and `get_state`, not a second process sharing an active session's
 state. Confirm skill names, a distinctive Hive knowledge phrase, and matching
 worker model context limits (`ornith` 262144), and that
-`curl <node>:3080x/v1/models` lists the Ornith id. No inference call is needed
+`curl <node>:3080x/v1/models` lists the `ornith` alias (Qwen4). No inference call is needed
 to verify context construction. Never use a copied Hive entrypoint to lease
 additional work merely for a smoke check.
 

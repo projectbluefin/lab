@@ -1,6 +1,9 @@
 # Recipes not defined here (e.g. contribute-*) fall back to ~/.justfile.
 set fallback := true
 
+# Hive contributor recipes (canonical implementation)
+import "docs/skills/hive-contribute/contribute.just"
+
 # bluefin-test-suite Justfile
 # GitOps policy:
 #   - WorkflowTemplate changes go via git push to main; ArgoCD auto-syncs.

@@ -14,25 +14,32 @@ contribute $action="on":
 
     start_models() {
       k -n llm-d scale deploy/llm-d-exo-0 deploy/llm-d-ghost --replicas=1 >/dev/null
-      echo 'Starting both Ornith servers; checking the native slot and one generated token...'
+      echo 'Starting both model servers; checking the native slot and one generated token...'
       warm() {
         local node="$1" deployment="deploy/llm-d-$1"
-        timeout --kill-after=2s 310s kubectl -n llm-d rollout status "$deployment" --timeout=5m || return
+        timeout --kill-after=2s 910s kubectl -n llm-d rollout status "$deployment" --timeout=15m || return
+        # A cold start downloads ~54 GB and loads before /slots answers; pod Ready only means the router is up.
+        local deadline=$((SECONDS + 3600))
+        until k -n llm-d exec "$deployment" -- curl -fsS --max-time 10 'http://localhost:8000/slots?model=ornith' 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1; do
+          [ "$SECONDS" -lt "$deadline" ] ||
+            die "$node: Qwen4 did not finish loading within 60m. Check the model download and server logs."
+          sleep 5
+        done
         k -n llm-d exec "$deployment" -- curl -fsS --max-time 10 'http://localhost:8000/slots?model=ornith' |
           jq -e 'length == 1 and .[0].n_ctx == 262144 and .[0].speculative == true' >/dev/null ||
-          die "$node: expected one 262144-token Ornith slot with MTP. Check the synced Lab preset and model rollout."
+          die "$node: expected one 262144-token slot with MTP. Check the synced Lab preset and model rollout."
         timeout --kill-after=2s 40s kubectl -n llm-d exec "$deployment" -- curl -fsS --max-time 30 http://localhost:8000/v1/chat/completions \
           -H 'Content-Type: application/json' \
           -d '{"model":"ornith","messages":[{"role":"user","content":"ok"}],"chat_template_kwargs":{"enable_thinking":false},"max_tokens":1}' |
-          jq -e '.usage.completion_tokens == 1' >/dev/null || die "$node: Ornith inference check failed."
-        echo "$node: Ornith ready (262144 tokens, MTP active)."
+          jq -e '.usage.completion_tokens == 1' >/dev/null || die "$node: model inference check failed."
+        echo "$node: model ready (262144 tokens, MTP active)."
       }
       local a b failed=0
       warm exo-0 & a=$!
       warm ghost & b=$!
       wait "$a" || failed=1
       wait "$b" || failed=1
-      [ "$failed" = 0 ] || die 'Ornith readiness failed; no contributor was started.'
+      [ "$failed" = 0 ] || die 'Model readiness failed; no contributor was started.'
     }
 
     case "$action" in
@@ -259,7 +266,7 @@ contribute-attach: (contribute "attach")
 
 contribute-off: (contribute "off")
 
-# Read-only node resources, pod state and Ornith inference snapshots (no model requests).
+# Read-only node resources, pod state and Qwen4 inference snapshots (no model requests).
 contribute-status:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -289,17 +296,17 @@ contribute-status:
       fi
       printf '%s (%s): ' "$node" "$pod"
       if ! models="$(k -n llm-d exec "$pod" -c modelserver --pod-running-timeout=5s -- curl -fsS --connect-timeout 2 --max-time 5 http://localhost:8000/v1/models)"; then
-        echo 'Ornith load state unavailable (/v1/models query failed).'
+        echo 'Model load state unavailable (/v1/models query failed).'
         continue
       fi
       if ! state="$(jq -er '(.data | map(select(.id == "ornith")) | first) as $model
         | if $model == null then "not listed" else ($model.status.value // "unknown") end' <<< "$models")"; then
-        echo 'Ornith load state unavailable (invalid /v1/models response).'
+        echo 'Model load state unavailable (invalid /v1/models response).'
         continue
       fi
       printf 'ornith=%s\n' "$state"
       if [ "$state" != loaded ]; then
-        echo '  slots: not queried (Ornith is not confirmed loaded).'
+        echo '  slots: not queried (model is not confirmed loaded).'
         continue
       fi
       if ! slots="$(k -n llm-d exec "$pod" -c modelserver --pod-running-timeout=5s -- curl -fsS --connect-timeout 2 --max-time 5 'http://localhost:8000/slots?model=ornith')"; then

@@ -40,23 +40,26 @@ data:
 
     ; Shared server flags for the Qwen4 worker and advisor. `ornith` is the
     ; serving alias kept from the previous model so hive-contribute is a drop-in.
-    ; Qwen4's 20B per-layer n-gram table is only kept off the resident set when
-    ; mmap is enabled (default auto); the old load-mode=none would forbid it.
+    ; Qwen4's 20B PLE n-gram table is the second GGUF shard (IQ4_NL, ~11.5 GiB).
+    ; It stays out of GPU memory and is paged from the mmap'ed shard on demand;
+    ; both are required to fit the 52 GiB pod limit.
     [*]
     no-mmproj = true
     n-gpu-layers = 999
     flash-attn = on
     load-mode = mmap
-    lazy-mode = auto
+    lazy-mode = on
+    override-tensor = per_layer_token_embd=CPU
     parallel = 1
     threads = 12
     temp = 1.0
     top-p = 0.95
     top-k = 20
+    min-p = 0.0
 
     [ornith]
-    hf-repo = ggml-org/Qwen4-35B-A3B-GGUF
-    hf-file = Qwen4-35B-A3B-Q6_K.gguf
+    hf-repo = unsloth/Qwen4-35B-A3B-GGUF
+    hf-file = UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
     ctx-size = 262144
     cache-ram = 512
     reasoning-budget = 3600
@@ -64,7 +67,7 @@ data:
     batch-size = 1024
     ubatch-size = 1024
     spec-type = draft-mtp
-    spec-draft-n-max = 3
+    spec-draft-n-max = 2
     load-on-startup = true
 ---
 apiVersion: v1

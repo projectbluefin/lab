@@ -18,7 +18,7 @@ contribute $action="on":
       warm() {
         local node="$1" deployment="deploy/llm-d-$1"
         timeout --kill-after=2s 910s kubectl -n llm-d rollout status "$deployment" --timeout=15m || return
-        # A cold start downloads ~54 GB and loads before /slots answers; pod Ready only means the router is up.
+        # A cold start downloads ~36 GB (both UD-Q4_K_XL shards) and loads before /slots answers; pod Ready only means the router is up.
         local deadline=$((SECONDS + 3600))
         until k -n llm-d exec "$deployment" -- curl -fsS --max-time 10 'http://localhost:8000/slots?model=ornith' 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1; do
           [ "$SECONDS" -lt "$deadline" ] ||
@@ -132,7 +132,7 @@ contribute $action="on":
       pods="$(contributor_pods)"
       jq -e '.items == []' <<< "$pods" >/dev/null ||
         die "Refusing launch: old contributor pods are still present. Wait for them to exit."
-      reg="${HIVE_CONTRIBUTE_REGISTRATION:-$HOME/.config/hive/contributor.bluefin.env}"
+      reg="${HIVE_CONTRIBUTE_REGISTRATION:-$HOME/.config/hive/contributor.tunaos-lab.env}"
       profile="$HOME/.omp/profiles/ghost/agent"
       context="$(mktemp -d)"
       trap 'rm -rf "$context"' EXIT

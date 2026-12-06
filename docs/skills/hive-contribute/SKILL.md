@@ -74,7 +74,9 @@ image enforces review and credential isolation. `on` validates the context
 bundle and checks a single 262,144-token MTP slot and one generated token on
 each node before reissuing one registration token. No long prompt runs at startup.
 If both workers are already running, `on` just attaches without rotating
-credentials. Supply one hub per file; override with `HIVE_CONTRIBUTE_REGISTRATION`.
+credentials. Supply one hub per file. The default registration is
+`~/.config/hive/contributor.tunaos-lab.env` (reef); override with
+`HIVE_CONTRIBUTE_REGISTRATION`.
 
 `off` must not race a new assignment. An idle status sample is not a drain
 acknowledgment. `off` checks every relay, requests a drain, waits for current
@@ -152,18 +154,24 @@ image may omit its standalone executable.
   contribute Secret. Keep it that way.
 - Preset INI values cannot start with whitespace (llama.cpp `common/preset.cpp`
   skips `ws` after `=`), so the reasoning-budget message lost its leading space.
-- Pinned llama.cpp build: `server-vulkan-b12973`. Qwen4 support, including the
-  `qwen4` tokenizer pre-tokenizer and compact reasoning layout, landed after the
-  last upstream per-build container image, so the lab registry tag contains the
-  official b12973 Vulkan release binaries. Qwen4 ships its MTP head as a
-  separate `mtp-` sidecar in `ggml-org/Qwen4-35B-A3B-GGUF`; `spec-type =
-  draft-mtp` auto-downloads it and `spec-draft-n-max = 3` matches the model
-  card. Do not set a separate draft-model path. Verify `/slots?model=ornith`
-  reports `speculative: true` and compare the response's
+- Pinned llama.cpp build: `server-vulkan-b12973`. b12973 is the first build
+  with the 40-layer `qwen4exp` model (`LLM_TYPE_35B_A3B`) and its MTP path.
+  Upstream publishes Docker images on a daily schedule, so the lab registry tag
+  wraps the official b12973 Vulkan release binaries; never use the floating
+  `:server-vulkan` tag.
+- Served GGUF: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_XL`. Its two shards total
+  ~36 GB: `-00001-of-00002` holds the weights and embedded MTP head,
+  `-00002-of-00002` is the 11.5 GiB IQ4_NL `per_layer_token_embd` table. Every
+  Unsloth quant embeds MTP, so keep `spec-type = draft-mtp` and
+  `spec-draft-n-max = 2`, and do not set a separate draft-model path. Verify
+  `/slots?model=ornith` reports `speculative: true` and compare
   `timings.predicted_per_second` and draft acceptance counters.
-- Qwen4's 20B per-layer n-gram table stays on disk only with
-  `load-mode = mmap` and `lazy-mode = auto`. `load-mode = none` would force the
-  table resident and break the 52 GiB pod limit.
+- The 20B PLE n-gram table must stay out of the 52 GiB pod budget:
+  `load-mode = mmap`, `lazy-mode = on`, and
+  `override-tensor = per_layer_token_embd=CPU` page it from the second shard on
+  demand. `load-mode = none` forces it resident. Q6_K (51 GB) does not fit;
+  UD-Q4_K_XL is the target quant. `ggml-org/Qwen4-35B-A3B-GGUF` has no Q6_K
+  single file, and its MTP sidecars are a different layout.
 - Keep the `ornith` preset's `ctx-size` and the OMP catalog's `contextWindow`
   in sync. Check `GET /props?model=ornith` (`default_generation_settings.n_ctx`)
   and `GET /slots?model=ornith` on each endpoint. Canary changes with a cold

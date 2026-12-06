@@ -154,18 +154,18 @@ image may omit its standalone executable.
   contribute Secret. Keep it that way.
 - Preset INI values cannot start with whitespace (llama.cpp `common/preset.cpp`
   skips `ws` after `=`), so the reasoning-budget message lost its leading space.
-- Pinned llama.cpp build: `server-vulkan-b12973`. b12973 is the first build
-  with the 40-layer `qwen4exp` model (`LLM_TYPE_35B_A3B`) and its MTP path.
-  Upstream publishes Docker images on a daily schedule, so the lab registry tag
-  wraps the official b12973 Vulkan release binaries; never use the floating
+- Pinned llama.cpp build: `server-vulkan-b12973`. b12973 contains the 40-layer
+  `qwen4exp` model (`LLM_TYPE_35B_A3B`) and its embedded MTP path. Upstream
+  publishes Docker images on a daily schedule, so the lab registry tag wraps the
+  official b12973 Vulkan release binaries; never use the floating
   `:server-vulkan` tag.
-- Served GGUF: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_XL`. Its two shards total
-  ~36 GB: `-00001-of-00002` holds the weights and embedded MTP head,
-  `-00002-of-00002` is the 11.5 GiB IQ4_NL `per_layer_token_embd` table. Every
-  Unsloth quant embeds MTP, so keep `spec-type = draft-mtp` and
-  `spec-draft-n-max = 2`, and do not set a separate draft-model path. Verify
-  `/slots?model=ornith` reports `speculative: true` and compare
-  `timings.predicted_per_second` and draft acceptance counters.
+- Served GGUF: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_XL`. Its two shards
+  download to ~36 GB: `-00001-of-00002` holds the weights and embedded MTP
+  head, `-00002-of-00002` is the 11.5 GiB IQ4_NL `per_layer_token_embd` table
+  (downloaded, not fully resident). Every Unsloth quant embeds MTP, so keep
+  `spec-type = draft-mtp` and `spec-draft-n-max = 2`, and do not set a separate
+  draft-model path. Verify `/slots?model=ornith` reports `speculative: true`
+  and compare `timings.predicted_per_second` and draft acceptance counters.
 - The 20B PLE n-gram table must stay out of the 52 GiB pod budget:
   `load-mode = mmap`, `lazy-mode = on`, and
   `override-tensor = per_layer_token_embd=CPU` page it from the second shard on

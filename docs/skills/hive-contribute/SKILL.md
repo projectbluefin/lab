@@ -154,11 +154,11 @@ image may omit its standalone executable.
   contribute Secret. Keep it that way.
 - Preset INI values cannot start with whitespace (llama.cpp `common/preset.cpp`
   skips `ws` after `=`), so the reasoning-budget message lost its leading space.
-- Pinned llama.cpp build: `server-vulkan-b12973`. b12973 contains the 40-layer
-  `qwen4exp` model (`LLM_TYPE_35B_A3B`) and its embedded MTP path. Upstream
-  publishes Docker images on a daily schedule, so the lab registry tag wraps the
-  official b12973 Vulkan release binaries; never use the floating
-  `:server-vulkan` tag.
+- Pinned llama.cpp build: `server-vulkan-b13032`. Upstream has no per-build
+  Docker tag for b13032, so the lab registry tag overlays the
+  sha256-verified b13032 Vulkan release binaries on the working b12973 runtime.
+  b13032 contains the 40-layer `qwen4exp` model and its embedded MTP path; never
+  use the floating `:server-vulkan` tag.
 - Served GGUF: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_XL`. Its two shards
   download to ~36 GB: `-00001-of-00002` holds the weights and embedded MTP
   head, `-00002-of-00002` is the 11.5 GiB IQ4_NL `per_layer_token_embd` table

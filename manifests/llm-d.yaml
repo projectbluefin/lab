@@ -134,11 +134,12 @@ spec:
         fsGroup: 0
       containers:
       - name: modelserver
-        # Upstream publishes the Docker image on a daily schedule, so b12973 (the
-        # first build with the Qwen4 tokenizer/template fixes) has no ghcr tag.
-        # This tag is the b12973 Vulkan release binaries over server-vulkan-b12949
-        # (releases/download/b12973/llama-b12973-bin-ubuntu-vulkan-x64.tar.gz).
-        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b12973
+        # Upstream has no per-build Docker tag for b13032, so
+        # this tag overlays the sha256-verified b13032 Vulkan release binaries
+        # (releases/download/b13032/llama-b13032-bin-ubuntu-vulkan-x64.tar.gz,
+        # sha256 52ef5bd41fe05b0659eb2b3ae9d1bd4a37dc5a039e380672b7f7112697386317)
+        # on the working server-vulkan-b12973 runtime.
+        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b13032
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: false
@@ -260,11 +261,12 @@ spec:
         fsGroup: 0
       containers:
       - name: modelserver
-        # Upstream publishes the Docker image on a daily schedule, so b12973 (the
-        # first build with the Qwen4 tokenizer/template fixes) has no ghcr tag.
-        # This tag is the b12973 Vulkan release binaries over server-vulkan-b12949
-        # (releases/download/b12973/llama-b12973-bin-ubuntu-vulkan-x64.tar.gz).
-        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b12973
+        # Upstream has no per-build Docker tag for b13032, so
+        # this tag overlays the sha256-verified b13032 Vulkan release binaries
+        # (releases/download/b13032/llama-b13032-bin-ubuntu-vulkan-x64.tar.gz,
+        # sha256 52ef5bd41fe05b0659eb2b3ae9d1bd4a37dc5a039e380672b7f7112697386317)
+        # on the working server-vulkan-b12973 runtime.
+        image: 192.168.1.102:30500/llama.cpp:server-vulkan-b13032
         imagePullPolicy: IfNotPresent
         securityContext:
           privileged: false

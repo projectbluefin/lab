@@ -65,3 +65,15 @@ def test_catalog_name_and_context_follow_the_preset():
 def test_launcher_defaults_to_the_reef_registration():
     recipe = (ROOT / "docs/skills/hive-contribute/contribute.just").read_text()
     assert "contributor.tunaos-lab.env" in recipe
+
+
+def test_model_servers_pin_the_verified_build():
+    deployments = {
+        doc["metadata"]["name"]: doc
+        for doc in yaml.safe_load_all((ROOT / "manifests/llm-d.yaml").read_text())
+        if doc["kind"] == "Deployment"
+    }
+    assert set(deployments) == {"llm-d-exo-0", "llm-d-ghost"}
+    for deployment in deployments.values():
+        (container,) = deployment["spec"]["template"]["spec"]["containers"]
+        assert container["image"] == "192.168.1.102:30500/llama.cpp:server-vulkan-b13032"

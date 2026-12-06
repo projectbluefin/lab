@@ -158,7 +158,10 @@ image may omit its standalone executable.
   Docker tag for b13032, so the lab registry tag overlays the
   sha256-verified b13032 Vulkan release binaries on the working b12973 runtime.
   b13032 contains the 40-layer `qwen4exp` model and its embedded MTP path; never
-  use the floating `:server-vulkan` tag.
+  use the floating `:server-vulkan` tag. Rebuild the overlay from the release
+  asset: verify its GitHub `digest`, `podman build` with `FROM` the previous lab
+  tag and `COPY llama-bNNNNN/ /app/`, set version/revision labels, push to the
+  30500 registry, and canary one node before changing both Deployments.
 - Served GGUF: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_XL`. Its two shards
   download to ~36 GB: `-00001-of-00002` holds the weights and embedded MTP
   head, `-00002-of-00002` is the 11.5 GiB IQ4_NL `per_layer_token_embd` table

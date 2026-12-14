@@ -191,8 +191,8 @@ spec:
         		fail(fmt.Sprintf("ublue.Detect() switch flags should be disabled: %+v", status))
         	}
 
-        	if got := livery.DefaultFoundationID(info.IsGaming()); got != "open-gaming-collective" {
-        		fail(fmt.Sprintf("livery.DefaultFoundationID(true) = %q, want open-gaming-collective", got))
+        	if got := livery.DefaultFoundationID(info); got != livery.BazziteDefaultID {
+        		fail(fmt.Sprintf("livery.DefaultFoundationID(info) = %q, want %q", got, livery.BazziteDefaultID))
         	}
 
         	verdict := map[string]any{

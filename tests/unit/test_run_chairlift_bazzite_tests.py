@@ -42,6 +42,11 @@ def test_init_container_builds_chairlift_and_probe():
     script = init["args"][0]
     assert "CGO_ENABLED=0 make build" in script
     assert "imageinfo.VariantBazzite" in script
+    # DefaultFoundationID takes imageinfo.Info (not bool) and returns the
+    # Bazzite mark for Bazzite images (chairlift internal/livery).
+    assert "livery.DefaultFoundationID(info)" in script
+    assert "livery.DefaultFoundationID(info.IsGaming())" not in script
+    assert "livery.BazziteDefaultID" in script
     assert "pageview.ShowGamingGroup" in script
     assert "pageview.ShowChannelGroup" in script
     assert "homebrew.ExecutablePath()" in script

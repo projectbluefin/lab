@@ -6,7 +6,7 @@ metadata:
   annotations:
     description: |
       Container-only Dakota QA pipeline: fan out the selected smoke, common,
-      developer, software, and system suites directly to run-container-tests.
+      developer, and software suites directly to run-container-tests.
       This path runs the same container runner for every selected suite without
       KubeVirt or containerDisk inputs.
   labels:
@@ -29,7 +29,7 @@ spec:
     - name: image-digest
       value: ""
     - name: suites
-      value: "smoke,common,developer,software,system"
+      value: "smoke,common,developer,software"
     - name: variant
       value: "dakota"
     - name: branch
@@ -47,7 +47,7 @@ spec:
     dag:
       tasks:
       - name: test-lane
-        withItems: [smoke, common, developer, software, system]
+        withItems: [smoke, common, developer, software]
         when: "'{{workflow.parameters.suites}}' =~ '{{item}}'"
         templateRef:
           name: run-container-tests

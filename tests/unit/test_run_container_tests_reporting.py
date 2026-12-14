@@ -30,15 +30,14 @@ def _report(tmp_path, data, behave_rc):
         text=True,
         check=False,
     )
-    assert result.returncode == behave_rc, result.stderr
     summary = (tmp_path / "result-summary.txt").read_text(encoding="utf-8")
     failed_path = tmp_path / "failed-scenarios.json"
     failed = json.loads(failed_path.read_text(encoding="utf-8")) if failed_path.exists() else []
-    return summary, failed
+    return summary, failed, result.returncode
 
 
-@pytest.mark.parametrize("behave_rc", [0, 1, 2])
-def test_all_skipped_excludes_backgrounds_and_preserves_behave_exit(tmp_path, behave_rc):
+@pytest.mark.parametrize("behave_rc,expected_rc", [(0, 2), (1, 2), (2, 2)])
+def test_all_skipped_excludes_backgrounds_and_fails_no_execution(tmp_path, behave_rc, expected_rc):
     data = [
         {"elements": [{"type": "background"}] + [
             {"type": "scenario", "name": f"Skipped {i}", "status": "skipped"}
@@ -50,10 +49,27 @@ def test_all_skipped_excludes_backgrounds_and_preserves_behave_exit(tmp_path, be
         ]},
     ]
 
-    summary, failed = _report(tmp_path, data, behave_rc)
+    summary, failed, rc = _report(tmp_path, data, behave_rc)
 
-    assert summary == "0/19 scenarios passed (0 failed, 0 errors, 19 skipped, 0 unexecuted)"
+    # #1174: an all-skipped lane executed nothing, so it must never report
+    # success even when behave itself exits 0.
+    assert summary == (
+        "0/19 scenarios passed (0 failed, 0 errors, 19 skipped, 0 unexecuted)"
+        " — NO SCENARIOS EXECUTED"
+    )
     assert failed == []
+    assert rc == expected_rc
+
+
+def test_all_pending_is_no_execution_even_when_behave_exits_zero(tmp_path):
+    data = [{"elements": [
+        {"type": "scenario", "name": f"Pending {i}", "status": "pending"} for i in range(3)
+    ]}]
+
+    summary, failed, rc = _report(tmp_path, data, 0)
+
+    assert summary.endswith("— NO SCENARIOS EXECUTED")
+    assert rc == 2
 
 
 def test_mixed_error_and_missing_statuses_never_become_passes(tmp_path):
@@ -70,10 +86,11 @@ def test_mixed_error_and_missing_statuses_never_become_passes(tmp_path):
         {"type": "background", "name": "Background failure", "status": "failed"},
     ]
 
-    summary, failed = _report(tmp_path, [{"elements": elements}], 2)
+    summary, failed, rc = _report(tmp_path, [{"elements": elements}], 2)
 
     assert summary == "1/12 scenarios passed (1 failed, 5 errors, 1 skipped, 4 unexecuted)"
     assert failed == ["failed", "error", "hook_error", "cleanup_error", "pending", "undefined"]
+    assert rc == 2
 
 
 def test_failed_and_errored_names_keep_existing_safety_bounds(tmp_path):
@@ -86,13 +103,15 @@ def test_failed_and_errored_names_keep_existing_safety_bounds(tmp_path):
         for i, name in enumerate(names)
     ]
 
-    _, failed = _report(tmp_path, [{"elements": elements}], 1)
+    _, failed, rc = _report(tmp_path, [{"elements": elements}], 1)
 
     assert failed == ["Safe failure"] + [f"Error {i}" for i in range(19)]
+    assert rc == 1
 
 
 def test_missing_results_do_not_invent_a_pass(tmp_path):
-    summary, failed = _report(tmp_path, None, 1)
+    summary, failed, rc = _report(tmp_path, None, 1)
 
     assert summary == "Execution failed"
     assert failed == []
+    assert rc == 1

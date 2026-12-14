@@ -86,7 +86,10 @@ spec:
             value: "{{workflow.parameters.target-disk-size}}"
             default: "20G"
       script:
-        image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+        # arc-runner bakes podman + zstd at image build time; no runtime
+        # package installs in templates (#660). Same reference as
+        # run-container-tests.
+        image: ghcr.io/projectbluefin/arc-runner:latest
         command: [bash]
         securityContext:
           privileged: true
@@ -105,7 +108,6 @@ spec:
             mountPath: /mnt/target
         source: |
           set -euo pipefail
-          dnf install -y -q zstd podman 2>&1 | tail -5 || true
           mkdir -p /mnt/installer /mnt/target
           rm -rf /mnt/installer/stage
           mkdir -p /mnt/installer/stage

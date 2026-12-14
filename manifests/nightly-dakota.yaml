@@ -35,7 +35,13 @@ spec:
           value: "ghcr.io/projectbluefin/dakota"
         - name: image-tag
           value: "testing"
+        # `developer` is intentionally not selected here: on the dakota
+        # image it executes zero scenarios (brew features are @pending /
+        # @bluefin, Podman Desktop and Ptyxis are absent — #1174). The
+        # runner now fails any all-skipped selection instead of reporting
+        # it as success; re-add `developer` only when testsuite/dakota
+        # provide runnable developer coverage for this image.
         - name: suites
-          value: "smoke,developer,system"
+          value: "smoke"
         - name: variant
           value: "dakota"

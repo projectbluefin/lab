@@ -751,6 +751,11 @@ spec:
         safe_name = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,:;()/_+-]{0,159}$")
         counts = {key: 0 for key in ("passed", "failed", "errors", "skipped", "unexecuted")}
         error_statuses = {"error", "hook_error", "cleanup_error", "pending", "undefined"}
+        # A scenario only "executed" if it produced a real outcome. Pending,
+        # undefined, skipped and unexecuted scenarios ran nothing (#1174:
+        # the dakota developer lane reported 0 executed scenarios).
+        executed_statuses = {"passed", "failed", "error", "hook_error", "cleanup_error"}
+        executed = 0
         failed_scenarios = []
         for feature in data:
             for scenario in feature.get("elements", []):
@@ -761,6 +766,8 @@ spec:
                 if key not in ("passed", "failed", "errors", "skipped"):
                     key = "unexecuted"
                 counts[key] += 1
+                if status in executed_statuses:
+                    executed += 1
                 name = scenario.get("name")
                 if (
                     key in ("failed", "errors")
@@ -779,12 +786,24 @@ spec:
             f"({counts['failed']} failed, {counts['errors']} errors, "
             f"{counts['skipped']} skipped, {counts['unexecuted']} unexecuted)"
         )
+        if total > 0 and executed == 0:
+            summary += " — NO SCENARIOS EXECUTED"
+            with open("/tmp/results/no-scenarios-executed", "w", encoding="utf-8") as marker_file:
+                marker_file.write("1\n")
         with open("/tmp/results/result-summary.txt", "w", encoding="utf-8") as summary_file:
             summary_file.write(summary)
         print(summary)
         PY
         else
           printf 'Execution failed' >/tmp/results/result-summary.txt
+        fi
+
+        # An all-skipped/unexecuted lane executed nothing: fail loudly
+        # instead of inheriting behave's exit 0 (#1174). Explicit manual
+        # selections that match no runnable scenarios must stay visible.
+        if [[ -f /tmp/results/no-scenarios-executed ]]; then
+          echo "ERROR: no scenarios executed (all skipped, pending or unexecuted); refusing to report success" >&2
+          exit 2
         fi
 
         exit "${BEHAVE_RC}"

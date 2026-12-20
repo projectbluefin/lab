@@ -1,0 +1,301 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: bootc-migrate-e2e
+  namespace: argo
+  annotations:
+    description: |
+      Full UEFI/OVMF/TPM2 QEMU end-to-end validation for bootc-migrate and
+      bootc-rebase (Classic OSTree <-> Dakota ComposeFS).
+
+      Runs inside an ephemeral privileged pod (192.168.1.102:30500/dakota:testing)
+      with real GPT/ESP/btrfs/XFS/LVM/LUKS disk layouts, persistent OVMF_VARS.fd,
+      and optional swtpm vTPM2 + Secure Boot firmware.
+  labels:
+    app.kubernetes.io/component: qa-pipeline
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  serviceAccountName: argo
+  entrypoint: run-cell
+
+  arguments:
+    parameters:
+      - name: cell-name
+        value: "t1-stable-anaconda-btrfs"
+      - name: base-image
+        value: "ghcr.io/ublue-os/bluefin:stable"
+      - name: target-image
+        value: "ghcr.io/projectbluefin/dakota:stable"
+      - name: filesystem
+        value: "anaconda-btrfs"
+      - name: disk-size
+        value: "60G"
+      - name: e2e-mode
+        value: "composefs-migrate"
+      - name: lived-in
+        value: "0"
+      - name: tpm-unlock
+        value: "0"
+      - name: firmware
+        value: "uefi"
+      - name: test-mode
+        value: "migrate"
+      - name: allow-unsigned
+        value: "0"
+      - name: fill-disk
+        value: "0"
+      - name: power-loss
+        value: ""
+      - name: rerun
+        value: "0"
+      - name: expect-os-id
+        value: ""
+      - name: bootc-migrate-image
+        value: "192.168.1.102:30500/bootc-migrate:latest"
+
+  templates:
+    - name: run-cell
+      activeDeadlineSeconds: 5400
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: bootc-migrate-e2e
+      inputs:
+        parameters:
+          - name: cell-name
+            default: "{{workflow.parameters.cell-name}}"
+          - name: base-image
+            default: "{{workflow.parameters.base-image}}"
+          - name: target-image
+            default: "{{workflow.parameters.target-image}}"
+          - name: filesystem
+            default: "{{workflow.parameters.filesystem}}"
+          - name: disk-size
+            default: "{{workflow.parameters.disk-size}}"
+          - name: e2e-mode
+            default: "{{workflow.parameters.e2e-mode}}"
+          - name: lived-in
+            default: "{{workflow.parameters.lived-in}}"
+          - name: tpm-unlock
+            default: "{{workflow.parameters.tpm-unlock}}"
+          - name: firmware
+            default: "{{workflow.parameters.firmware}}"
+          - name: test-mode
+            default: "{{workflow.parameters.test-mode}}"
+          - name: allow-unsigned
+            default: "{{workflow.parameters.allow-unsigned}}"
+          - name: fill-disk
+            default: "{{workflow.parameters.fill-disk}}"
+          - name: power-loss
+            default: "{{workflow.parameters.power-loss}}"
+          - name: rerun
+            default: "{{workflow.parameters.rerun}}"
+          - name: expect-os-id
+            default: "{{workflow.parameters.expect-os-id}}"
+          - name: bootc-migrate-image
+            default: "{{workflow.parameters.bootc-migrate-image}}"
+      outputs:
+        parameters:
+          - name: summary
+            valueFrom:
+              path: /work/sre-summary.txt
+          - name: serial-tail
+            valueFrom:
+              path: /work/serial-tail.log
+      script:
+        image: 192.168.1.102:30500/dakota:testing
+        command: [bash]
+        env:
+          - name: CELL_NAME
+            value: "{{inputs.parameters.cell-name}}"
+          - name: BASE_IMAGE
+            value: "{{inputs.parameters.base-image}}"
+          - name: TARGET_IMAGE
+            value: "{{inputs.parameters.target-image}}"
+          - name: FILESYSTEM
+            value: "{{inputs.parameters.filesystem}}"
+          - name: DISK_SIZE
+            value: "{{inputs.parameters.disk-size}}"
+          - name: E2E_MODE
+            value: "{{inputs.parameters.e2e-mode}}"
+          - name: E2E_LIVED_IN
+            value: "{{inputs.parameters.lived-in}}"
+          - name: E2E_TPM_UNLOCK
+            value: "{{inputs.parameters.tpm-unlock}}"
+          - name: E2E_FIRMWARE
+            value: "{{inputs.parameters.firmware}}"
+          - name: E2E_TEST_MODE
+            value: "{{inputs.parameters.test-mode}}"
+          - name: BOOTC_MIGRATE_ALLOW_UNSIGNED
+            value: "{{inputs.parameters.allow-unsigned}}"
+          - name: E2E_FILL_DISK
+            value: "{{inputs.parameters.fill-disk}}"
+          - name: E2E_POWER_LOSS
+            value: "{{inputs.parameters.power-loss}}"
+          - name: E2E_RERUN
+            value: "{{inputs.parameters.rerun}}"
+          - name: E2E_EXPECT_OS_ID
+            value: "{{inputs.parameters.expect-os-id}}"
+          - name: BOOTC_MIGRATE_IMAGE
+            value: "{{inputs.parameters.bootc-migrate-image}}"
+        securityContext:
+          privileged: true
+          runAsUser: 0
+        resources:
+          requests:
+            cpu: "4"
+            memory: "10Gi"
+            ephemeral-storage: "60Gi"
+          limits:
+            cpu: "6"
+            memory: "14Gi"
+            ephemeral-storage: "140Gi"
+        volumeMounts:
+          - name: dev
+            mountPath: /dev
+          - name: work
+            mountPath: /work
+          - name: containers
+            mountPath: /var/lib/containers
+          - name: vartmp
+            mountPath: /var/tmp
+        source: |
+          set -euo pipefail
+          echo "=== Cell: ${CELL_NAME} ==="
+          echo "BASE_IMAGE=${BASE_IMAGE} TARGET_IMAGE=${TARGET_IMAGE} FILESYSTEM=${FILESYSTEM} DISK_SIZE=${DISK_SIZE} E2E_MODE=${E2E_MODE}"
+          echo "E2E_LIVED_IN=${E2E_LIVED_IN} E2E_TPM_UNLOCK=${E2E_TPM_UNLOCK} E2E_FIRMWARE=${E2E_FIRMWARE} E2E_TEST_MODE=${E2E_TEST_MODE}"
+
+          cleanup() {
+            local rc=$?
+            set +e
+            if [ -f /work/repo/qemu.pid ]; then
+              kill "$(cat /work/repo/qemu.pid 2>/dev/null)" 2>/dev/null || true
+            fi
+            pkill -f "qemu-system-x86_64" 2>/dev/null || true
+            pkill -f "swtpm" 2>/dev/null || true
+            if [ -f /work/repo/qemu.log ]; then
+              tail -n 200 /work/repo/qemu.log > /work/serial-tail.log 2>/dev/null || true
+            else
+              echo "No qemu.log generated" > /work/serial-tail.log
+            fi
+            if [ ! -f /work/sre-summary.txt ]; then
+              echo "CELL=${CELL_NAME} RC=${rc}" > /work/sre-summary.txt
+              [ -f /tmp/e2e-migrate.log ] && tail -n 80 /tmp/e2e-migrate.log >> /work/sre-summary.txt || true
+            fi
+            echo "=== SRE SUMMARY (rc=${rc}) ==="
+            cat /work/sre-summary.txt
+          }
+          trap cleanup EXIT
+
+          # 1. Host environment shims for run-e2e.sh inside privileged container
+          if [ ! -e /usr/share/OVMF ] && [ -d /usr/share/ovmf ]; then
+            ln -s /usr/share/ovmf /usr/share/OVMF
+          fi
+          mkdir -p /usr/local/bin
+          cat > /usr/local/bin/cargo <<'SHIM'
+          #!/bin/sh
+          echo "cargo shim: using prebuilt binaries"
+          exit 0
+          SHIM
+          chmod +x /usr/local/bin/cargo
+
+          if ! sudo true 2>/dev/null; then
+            cat > /usr/local/bin/sudo <<'SHIM'
+          #!/bin/sh
+          if [ "$1" = "env" ]; then
+            shift
+          fi
+          exec "$@"
+          SHIM
+            chmod +x /usr/local/bin/sudo
+          fi
+
+          # 2. Configure podman/bootc mirrors to use Zot pull-through cache (:30501) and writable Zot (:30500)
+          mkdir -p /etc/containers/registries.conf.d
+          cat > /etc/containers/registries.conf.d/zot-mirrors.conf <<'REG'
+          [[registry]]
+          prefix = "ghcr.io"
+          location = "ghcr.io"
+          [[registry.mirror]]
+          location = "192.168.1.102:30501/ghcr"
+          insecure = true
+
+          [[registry]]
+          prefix = "quay.io"
+          location = "quay.io"
+          [[registry.mirror]]
+          location = "192.168.1.102:30501/quay"
+          insecure = true
+
+          [[registry]]
+          prefix = "docker.io"
+          location = "docker.io"
+          [[registry.mirror]]
+          location = "192.168.1.102:30501/docker"
+          insecure = true
+
+          [[registry]]
+          location = "192.168.1.102:30500"
+          insecure = true
+
+          [[registry]]
+          location = "192.168.1.102:30501"
+          insecure = true
+          REG
+
+          # 3. Extract prebuilt bootc-migrate, bootc-rebase, and tests/ from staged OCI bundle
+          rm -rf /work/oci /work/repo
+          mkdir -p /work/repo/target/release /work/repo/target/debug
+          skopeo copy -q --src-tls-verify=false "docker://${BOOTC_MIGRATE_IMAGE}" oci:/work/oci:bundle
+          MANI=$(jq -r '.manifests[0].digest' /work/oci/index.json | cut -d: -f2)
+          for L in $(jq -r '.layers[].digest' "/work/oci/blobs/sha256/${MANI}" | cut -d: -f2); do
+            tar -xpf "/work/oci/blobs/sha256/${L}" -C /work/repo
+          done
+          rm -rf /work/oci
+          mv /work/repo/opt/bootc-migrate/tests /work/repo/tests
+          cp -a /work/repo/usr/local/bin/bootc-migrate /work/repo/target/release/bootc-migrate
+          cp -a /work/repo/usr/local/bin/bootc-rebase /work/repo/target/release/bootc-rebase
+          cp -a /work/repo/usr/local/bin/bootc-migrate /work/repo/target/debug/bootc-migrate
+          cp -a /work/repo/usr/local/bin/bootc-rebase /work/repo/target/debug/bootc-rebase
+          chmod +x /work/repo/target/release/* /work/repo/target/debug/* /work/repo/tests/*.sh /work/repo/tests/*.py
+
+          # 4. Run the upstream E2E harness
+          cd /work/repo
+          START_TS=$(date +%s)
+          set +e
+          bash ./tests/run-e2e.sh
+          E2E_RC=$?
+          set -e
+          END_TS=$(date +%s)
+          DUR=$((END_TS - START_TS))
+
+          {
+            echo "CELL=${CELL_NAME}"
+            echo "E2E_RC=${E2E_RC}"
+            echo "DURATION_SEC=${DUR}"
+            echo "BASE_IMAGE=${BASE_IMAGE}"
+            echo "TARGET_IMAGE=${TARGET_IMAGE}"
+            echo "FILESYSTEM=${FILESYSTEM}"
+            echo "E2E_MODE=${E2E_MODE}"
+            if [ -f /tmp/e2e-migrate.log ]; then
+              echo "--- MIGRATION PHASES ---"
+              grep -E '^=== Phase|^=== MIGRATION|bootc-migrate|bootc-rebase|FAIL:|ERROR:|OK:' /tmp/e2e-migrate.log | tail -n 60 || true
+            fi
+          } > /work/sre-summary.txt
+
+          exit "${E2E_RC}"
+
+      volumes:
+        - name: dev
+          hostPath:
+            path: /dev
+        - name: work
+          emptyDir:
+            sizeLimit: 100Gi
+        - name: containers
+          emptyDir:
+            sizeLimit: 60Gi
+        - name: vartmp
+          emptyDir:
+            sizeLimit: 30Gi

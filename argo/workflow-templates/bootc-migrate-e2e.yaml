@@ -192,23 +192,24 @@ spec:
           if [ ! -e /usr/share/OVMF ] && [ -d /usr/share/ovmf ]; then
             ln -s /usr/share/ovmf /usr/share/OVMF
           fi
-          mkdir -p /usr/local/bin
-          cat > /usr/local/bin/cargo <<'SHIM'
+          mkdir -p /work/bin
+          export PATH="/work/bin:${PATH}"
+          cat > /work/bin/cargo <<'SHIM'
           #!/bin/sh
           echo "cargo shim: using prebuilt binaries"
           exit 0
           SHIM
-          chmod +x /usr/local/bin/cargo
+          chmod +x /work/bin/cargo
 
           if ! sudo true 2>/dev/null; then
-            cat > /usr/local/bin/sudo <<'SHIM'
+            cat > /work/bin/sudo <<'SHIM'
           #!/bin/sh
           if [ "$1" = "env" ]; then
             shift
           fi
           exec "$@"
           SHIM
-            chmod +x /usr/local/bin/sudo
+            chmod +x /work/bin/sudo
           fi
 
           # 2. Configure podman/bootc mirrors to use Zot pull-through cache (:30501) and writable Zot (:30500)

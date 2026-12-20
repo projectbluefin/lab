@@ -344,9 +344,9 @@ spec:
                     E2E_EXPECT_OS_ID='${E2E_EXPECT_OS_ID}'; \
              cd /opt/e2e/repo && bash ./tests/run-e2e.sh"
 
-          $SSH 'sync && umount /opt/e2e/repo && poweroff' || true
+          $SSH 'ls -lh /opt/e2e/repo/disk.raw /opt/e2e/repo/test_key.saved && sync && (umount /opt/e2e/repo || umount -l /opt/e2e/repo) && sync && poweroff -f' || true
           OPID=$(cat /work/outer-qemu.pid 2>/dev/null || true)
-          for i in $(seq 1 60); do
+          for i in $(seq 1 30); do
             [ -n "$OPID" ] && kill -0 "$OPID" 2>/dev/null || break
             sleep 1
           done
@@ -397,6 +397,7 @@ spec:
 
           mkdir -p /work/repo
           mount -o loop /work/stage.raw /work/repo
+          ls -lh /work/repo/disk.raw /work/repo/test_key.saved
           cd /work/repo
 
           set +e

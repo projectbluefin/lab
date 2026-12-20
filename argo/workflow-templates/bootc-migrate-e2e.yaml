@@ -281,9 +281,9 @@ spec:
           a4 = "# 6. Launch QEMU VM\n"
           assert a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
           s = s.replace(a1, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a1, 1)
-          s = s.replace(a2, 'else\n    SKIP_SETUP=true\n    PACKAGE_QEMU_ARGS=()\nfi\n\n' + a2, 1)
+          s = s.replace(a2, 'else\n    SKIP_SETUP=true\n    PACKAGE_QEMU_ARGS=()\n    [ -f ./test_key.saved ] && cp -a ./test_key.saved ./test_key\n    [ -f ./test_key.pub.saved ] && cp -a ./test_key.pub.saved ./test_key.pub\nfi\n\n' + a2, 1)
           s = s.replace(a3, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a3, 1)
-          s = s.replace(a4, 'fi\n\nif [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a4, 1)
+          s = s.replace(a4, 'fi\n\nif [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    cp -a ./test_key ./test_key.saved\n    cp -a ./test_key.pub ./test_key.pub.saved\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a4, 1)
           open(p, "w").write(s)
           PY
 
@@ -307,7 +307,7 @@ spec:
             -append "root=/dev/vda rw selinux=0 systemd.firstboot=no console=ttyS0,115200" \
             -drive if=none,id=disk0,file=/work/outer.raw,format=raw,cache=unsafe \
             -device virtio-blk-pci,drive=disk0 \
-            -drive if=none,id=disk1,file=/work/stage.raw,format=raw,cache=unsafe \
+            -drive if=none,id=disk1,file=/work/stage.raw,format=raw,cache=writeback \
             -device virtio-blk-pci,drive=disk1 \
             -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
             -display none -serial file:/work/outer-serial.log -daemonize -pidfile /work/outer-qemu.pid

@@ -277,11 +277,13 @@ spec:
           s = open(p).read()
           a1 = "# 3. Create SSH key for E2E automation\n"
           a2 = "# Install cleanup trap before any long-lived child processes are spawned"
-          a3 = "# 6. Launch QEMU VM\n"
-          assert a1 in s and a2 in s and a3 in s, "Missing run-e2e.sh anchors"
+          a3 = "# 5. Inject SSH keys and configuration"
+          a4 = "# 6. Launch QEMU VM\n"
+          assert a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
           s = s.replace(a1, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a1, 1)
           s = s.replace(a2, 'else\n    SKIP_SETUP=true\n    PACKAGE_QEMU_ARGS=()\nfi\n\n' + a2, 1)
-          s = s.replace(a3, 'if [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a3, 1)
+          s = s.replace(a3, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a3, 1)
+          s = s.replace(a4, 'fi\n\nif [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a4, 1)
           open(p, "w").write(s)
           PY
 

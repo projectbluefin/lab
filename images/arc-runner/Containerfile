@@ -7,14 +7,16 @@ FROM ghcr.io/actions/actions-runner:latest@sha256:c42d2486c3e48af611257202bf1616
 USER root
 
 # Install bluefin CI toolchain and the tools used by container QA runners:
-# buildah, podman, skopeo, git-core (the Ubuntu package is `git`), cosign,
-# oras, argo CLI, kubectl, jq.
+# buildah, podman, skopeo, zstd, git-core (the Ubuntu package is `git`), cosign,
+# oras, argo CLI, kubectl, jq. zstd is baked in so workflow templates never
+# need a runtime package install for it (#660).
 # Using apt (actions-runner base is Ubuntu); these are the tools currently installed per-job.
 RUN apt-get update -qq && \
     apt-get install -y --no-install-recommends \
       buildah \
       podman \
       skopeo \
+      zstd \
       git \
       curl \
       jq \

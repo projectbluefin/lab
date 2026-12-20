@@ -217,6 +217,10 @@ spec:
           chmod 700 "$R/var/roothome/.ssh"
           chmod 600 "$R/var/roothome/.ssh/authorized_keys"
 
+          if [ ! -e "$R/usr/share/OVMF" ] && [ -d "$R/usr/share/ovmf" ]; then
+            ln -s ovmf "$R/usr/share/OVMF"
+          fi
+
           mkdir -p "$R/etc/containers/registries.conf.d"
           cat > "$R/etc/containers/policy.json" <<'POL'
           {"default":[{"type":"insecureAcceptAnything"}]}

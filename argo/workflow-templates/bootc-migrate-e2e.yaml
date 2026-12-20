@@ -275,11 +275,13 @@ spec:
           python3 - <<'PY'
           p = "/work/stage/tests/run-e2e.sh"
           s = open(p).read()
+          a0 = 'rm -f "$WORKSPACE_DIR"/disk.raw "$WORKSPACE_DIR"/qemu.log "$WORKSPACE_DIR"/test_key "$WORKSPACE_DIR"/test_key.pub\n'
           a1 = "# 3. Create SSH key for E2E automation\n"
           a2 = "# Install cleanup trap before any long-lived child processes are spawned"
           a3 = 'if [ "$SKIP_SETUP" = false ]; then\n'
           a4 = "# 6. Launch QEMU VM\n"
-          assert a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
+          assert a0 in s and a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
+          s = s.replace(a0, '[ "${E2E_BOOT_ONLY:-0}" = "1" ] || ' + a0, 1)
           s = s.replace(a1, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a1, 1)
           s = s.replace(a2, 'else\n    SKIP_SETUP=true\n    PACKAGE_QEMU_ARGS=()\n    [ -f ./test_key.saved ] && cp -a ./test_key.saved ./test_key\n    [ -f ./test_key.pub.saved ] && cp -a ./test_key.pub.saved ./test_key.pub\nfi\n\n' + a2, 1)
           s = s.replace(a3, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a3, 1)

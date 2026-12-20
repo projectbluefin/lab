@@ -1,0 +1,271 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: run-chairlift-bazzite-tests
+  namespace: argo
+  annotations:
+    description: |
+      Builds ChairLift and a static Go regression probe from a branch and runs
+      them inside real Bazzite KDE (ghcr.io/ublue-os/bazzite:stable) and Bazzite
+      GNOME (ghcr.io/ublue-os/bazzite-gnome:stable) containers. Verifies GTK4 /
+      Libadwaita runtime libs, Homebrew provisioning from /usr/share/homebrew.tar.zst,
+      bazzite-cli.Brewfile discovery, Bazzite VariantBazzite classification,
+      hidden Gaming/Channel groups, and uupd.timer / desktop tooling presence.
+  labels:
+    app.kubernetes.io/component: test-runner
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  serviceAccountName: argo
+  entrypoint: run-chairlift-bazzite-tests
+  podGC:
+    strategy: OnWorkflowSuccess
+  ttlStrategy:
+    secondsAfterSuccess: 604800
+    secondsAfterFailure: 2592000
+  arguments:
+    parameters:
+    - name: chairlift-repo
+      value: "https://github.com/projectbluefin/chairlift"
+    - name: chairlift-branch
+      value: "main"
+    - name: bazzite-kde-image
+      value: "ghcr.io/ublue-os/bazzite:stable"
+    - name: bazzite-gnome-image
+      value: "ghcr.io/ublue-os/bazzite-gnome:stable"
+  templates:
+  - name: run-chairlift-bazzite-tests
+    dag:
+      tasks:
+      - name: bazzite-kde
+        template: test-bazzite
+        arguments:
+          parameters:
+          - name: variant
+            value: "bazzite-kde"
+          - name: image
+            value: "{{workflow.parameters.bazzite-kde-image}}"
+          - name: expected-desktop
+            value: "KDE"
+          - name: chairlift-repo
+            value: "{{workflow.parameters.chairlift-repo}}"
+          - name: chairlift-branch
+            value: "{{workflow.parameters.chairlift-branch}}"
+      - name: bazzite-gnome
+        template: test-bazzite
+        arguments:
+          parameters:
+          - name: variant
+            value: "bazzite-gnome"
+          - name: image
+            value: "{{workflow.parameters.bazzite-gnome-image}}"
+          - name: expected-desktop
+            value: "GNOME"
+          - name: chairlift-repo
+            value: "{{workflow.parameters.chairlift-repo}}"
+          - name: chairlift-branch
+            value: "{{workflow.parameters.chairlift-branch}}"
+
+  - name: test-bazzite
+    activeDeadlineSeconds: 1800
+    inputs:
+      parameters:
+      - name: variant
+      - name: image
+      - name: expected-desktop
+      - name: chairlift-repo
+      - name: chairlift-branch
+    initContainers:
+    - name: build-bazzite-probe
+      image: golang:1.27 # registry-lint-ignore: Go toolchain for in-pod build, pulled from docker.io through local Zot cache
+      resources:
+        requests:
+          cpu: "1"
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      volumeMounts:
+      - mountPath: /workspace
+        name: workspace
+      env:
+      - name: CHAIRLIFT_REPO
+        value: "{{inputs.parameters.chairlift-repo}}"
+      - name: CHAIRLIFT_BRANCH
+        value: "{{inputs.parameters.chairlift-branch}}"
+      command: [bash, -c]
+      args:
+      - |
+        set -euo pipefail
+        git clone --depth 1 --branch "${CHAIRLIFT_BRANCH}" "${CHAIRLIFT_REPO}" /workspace/chairlift
+        cd /workspace/chairlift
+        git rev-parse HEAD | tee /workspace/chairlift-commit
+
+        CGO_ENABLED=0 make build
+
+        mkdir -p build/bazziteprobe
+        cat > build/bazziteprobe/main.go <<'GO'
+        package main
+
+        import (
+        	"encoding/json"
+        	"fmt"
+        	"os"
+
+        	"github.com/projectbluefin/chairlift/internal/capability"
+        	"github.com/projectbluefin/chairlift/internal/homebrew"
+        	"github.com/projectbluefin/chairlift/internal/imageinfo"
+        	"github.com/projectbluefin/chairlift/internal/livery"
+        	"github.com/projectbluefin/chairlift/internal/ublue"
+        	"github.com/projectbluefin/chairlift/internal/views/pageview"
+        )
+
+        func main() {
+        	var failures []string
+        	fail := func(msg string) { failures = append(failures, msg) }
+
+        	info, err := imageinfo.Detect()
+        	if err != nil {
+        		fail(fmt.Sprintf("imageinfo.Detect() error: %v", err))
+        	}
+        	if info.Variant() != imageinfo.VariantBazzite {
+        		fail(fmt.Sprintf("Variant() = %q, want %q", info.Variant(), imageinfo.VariantBazzite))
+        	}
+        	if info.Variant().DisplayName() != "Bazzite" {
+        		fail(fmt.Sprintf("DisplayName() = %q, want Bazzite", info.Variant().DisplayName()))
+        	}
+        	if !info.IsGaming() {
+        		fail("IsGaming() = false, want true")
+        	}
+        	if info.Variant().Supported() {
+        		fail("Variant().Supported() = true, want false")
+        	}
+        	if info.ReportRepo() != "ublue-os/bazzite" {
+        		fail(fmt.Sprintf("ReportRepo() = %q, want ublue-os/bazzite", info.ReportRepo()))
+        	}
+        	if info.Channel() != imageinfo.ChannelUnknown {
+        		fail(fmt.Sprintf("Channel() = %q, want unknown", info.Channel()))
+        	}
+        	if pageview.ShowGamingGroup(info.Variant()) {
+        		fail("ShowGamingGroup(VariantBazzite) = true, want false")
+        	}
+        	if pageview.ShowChannelGroup(info.Variant()) {
+        		fail("ShowChannelGroup(VariantBazzite) = true, want false")
+        	}
+
+        	caps := capability.Detect()
+        	for _, c := range []capability.Capability{
+        		capability.Flatpak,
+        		capability.Homebrew,
+        		capability.Distrobox,
+        		capability.Podman,
+        		capability.ImageDescriptor,
+        	} {
+        		if !caps.Has(c) {
+        			fail(fmt.Sprintf("capability.Has(%q) = false, want true", c))
+        		}
+        	}
+        	if caps.Has(capability.BootcStage) {
+        		fail("capability.Has(bootc-stage) = true, want false on stock Bazzite")
+        	}
+
+        	brewPath := homebrew.ExecutablePath()
+        	if brewPath != "/home/linuxbrew/.linuxbrew/bin/brew" {
+        		fail(fmt.Sprintf("homebrew.ExecutablePath() = %q, want /home/linuxbrew/.linuxbrew/bin/brew", brewPath))
+        	}
+        	bundles, err := homebrew.AvailableBundles([]string{"/usr/share/ublue-os/homebrew"})
+        	if err != nil {
+        		fail(fmt.Sprintf("homebrew.AvailableBundles() error: %v", err))
+        	}
+        	if len(bundles) == 0 {
+        		fail("homebrew.AvailableBundles() returned 0 bundles")
+        	}
+
+        	status, err := ublue.Detect()
+        	if err != nil {
+        		fail(fmt.Sprintf("ublue.Detect() error: %v", err))
+        	}
+        	if !status.Available || status.Variant != imageinfo.VariantBazzite || !status.Gaming {
+        		fail(fmt.Sprintf("ublue.Detect() unexpected status: %+v", status))
+        	}
+        	if status.CanSwitchTo != imageinfo.ChannelUnknown || status.CanSwitchGaming {
+        		fail(fmt.Sprintf("ublue.Detect() switch flags should be disabled: %+v", status))
+        	}
+
+        	if got := livery.DefaultFoundationID(info.IsGaming()); got != "open-gaming-collective" {
+        		fail(fmt.Sprintf("livery.DefaultFoundationID(true) = %q, want open-gaming-collective", got))
+        	}
+
+        	verdict := map[string]any{
+        		"status":       "pass",
+        		"variant":      info.Variant(),
+        		"image_name":   info.Name,
+        		"gaming":       info.IsGaming(),
+        		"report_repo":  info.ReportRepo(),
+        		"brew_path":    brewPath,
+        		"bundle_count": len(bundles),
+        		"failures":     failures,
+        	}
+        	if len(failures) > 0 {
+        		verdict["status"] = "fail"
+        	}
+        	enc := json.NewEncoder(os.Stdout)
+        	enc.SetIndent("", "  ")
+        	_ = enc.Encode(verdict)
+        	if len(failures) > 0 {
+        		os.Exit(1)
+        	}
+        }
+        GO
+
+        CGO_ENABLED=0 go build -o /workspace/bazzite-probe ./build/bazziteprobe
+    container:
+      image: "{{inputs.parameters.image}}"
+      resources:
+        requests:
+          cpu: "500m"
+          memory: 512Mi
+        limits:
+          cpu: "2"
+          memory: 2Gi
+      volumeMounts:
+      - mountPath: /workspace
+        name: workspace
+      env:
+      - name: BAZZITE_VARIANT
+        value: "{{inputs.parameters.variant}}"
+      - name: EXPECTED_DESKTOP
+        value: "{{inputs.parameters.expected-desktop}}"
+      command: [bash, -c]
+      args:
+      - |
+        set -euo pipefail
+        echo "=== VARIANT=${BAZZITE_VARIANT} COMMIT=$(cat /workspace/chairlift-commit) ==="
+
+        # 1. Verify GTK4 + Libadwaita runtime shared libraries (puregotk floor)
+        ldconfig -p > /tmp/ldconfig.txt
+        for lib in libgtk-4.so.1 libadwaita-1.so.0 libgio-2.0.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgraphene-1.0.so.0; do
+          grep -Fq "$lib" /tmp/ldconfig.txt || { echo "MISSING shared library: $lib" >&2; exit 1; }
+        done
+        echo "gtk4/libadwaita shared libraries: OK"
+
+        # 2. Provision Homebrew from bundled tarball (mirrors brew-setup.service)
+        test -f /usr/share/homebrew.tar.zst
+        mkdir -p /tmp/homebrew /var/home/linuxbrew
+        tar --zstd -xf /usr/share/homebrew.tar.zst -C /tmp/homebrew
+        cp -R -n /tmp/homebrew/home/linuxbrew/.linuxbrew /var/home/linuxbrew
+        rm -rf /tmp/homebrew
+        /home/linuxbrew/.linuxbrew/bin/brew --version
+
+        # 3. Verify systemd timer & desktop tools
+        test -f /usr/lib/systemd/system/uupd.timer
+        if [ "${EXPECTED_DESKTOP}" = "KDE" ]; then
+          command -v plasmashell kwriteconfig6 plasma-apply-wallpaperimage
+        else
+          command -v gnome-shell gnome-extensions gsettings
+        fi
+
+        # 4. Run ChairLift's Go regression probe with brew NOT on PATH
+        /workspace/bazzite-probe
+    volumes:
+    - emptyDir: {}
+      name: workspace

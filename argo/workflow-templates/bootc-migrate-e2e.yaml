@@ -192,8 +192,18 @@ spec:
           if [ ! -e /usr/share/OVMF ] && [ -d /usr/share/ovmf ]; then
             ln -s /usr/share/ovmf /usr/share/OVMF
           fi
-          mkdir -p /work/bin
-          export PATH="/work/bin:${PATH}"
+          mkdir -p /work/bin /run/udev
+          export PATH="/work/bin:${PATH}:/usr/sbin:/sbin"
+          REAL_PODMAN=$(command -v podman)
+          cat > /work/bin/podman <<SHIM
+          #!/bin/sh
+          if [ "\$1" = "run" ]; then
+            shift
+            exec "${REAL_PODMAN}" run -v /run/udev:/run/udev "\$@"
+          fi
+          exec "${REAL_PODMAN}" "\$@"
+          SHIM
+          chmod +x /work/bin/podman
           cat > /work/bin/cargo <<'SHIM'
           #!/bin/sh
           echo "cargo shim: using prebuilt binaries"

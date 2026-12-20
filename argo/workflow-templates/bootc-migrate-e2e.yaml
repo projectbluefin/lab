@@ -104,7 +104,8 @@ spec:
             valueFrom:
               path: /work/serial-tail.log
       script:
-        image: 192.168.1.102:30500/dakota:testing
+        image: 192.168.1.102:30500/dakota@sha256:d66f9ead616dd8266bdf6b66f6608980ad6a67723f6ade03bda39433e6d09521
+        imagePullPolicy: IfNotPresent
         command: [bash]
         env:
           - name: CELL_NAME

@@ -288,6 +288,11 @@ spec:
           s = s.replace(a3, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a3, 1)
           s = s.replace(a4, 'fi\n\nif [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    cp -a ./test_key ./test_key.saved\n    cp -a ./test_key.pub ./test_key.pub.saved\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a4, 1)
           s = s.replace(a5, '# skip truncate when CODE+VARS already equals 4MiB (Freedesktop SDK OVMF)\n        [ $((CODE_SIZE + $(stat -c %s "$OVMF_VARS"))) -eq 4194304 ] || ' + a5, 1)
+          # Forward BOOTC_MIGRATE_ALLOW_UNSIGNED into the VM over SSH
+          s = s.replace('MIGRATE_CMD="/var/tmp/bootc-migrate ', 'MIGRATE_CMD="BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-migrate ')
+          s = s.replace('MIGRATE_CMD="BOOTC_MIGRATE_DEBUG_BOOT=1 python3 /var/tmp/tui-e2e-driver.py ', 'MIGRATE_CMD="BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} BOOTC_MIGRATE_DEBUG_BOOT=1 python3 /var/tmp/tui-e2e-driver.py ')
+          s = s.replace('MIGRATE_CMD="/var/tmp/bootc-rebase ', 'MIGRATE_CMD="BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-rebase ')
+          s = s.replace('"/var/tmp/bootc-rebase ', '"BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-rebase ')
           open(p, "w").write(s)
           PY
 

@@ -214,6 +214,9 @@ spec:
 
           # 2. Configure podman/bootc mirrors to use Zot pull-through cache (:30501) and writable Zot (:30500)
           mkdir -p /etc/containers/registries.conf.d
+          cat > /etc/containers/policy.json <<'POL'
+          {"default":[{"type":"insecureAcceptAnything"}]}
+          POL
           cat > /etc/containers/registries.conf.d/zot-mirrors.conf <<'REG'
           [[registry]]
           prefix = "ghcr.io"

@@ -280,12 +280,14 @@ spec:
           a2 = "# Install cleanup trap before any long-lived child processes are spawned"
           a3 = 'if [ "$SKIP_SETUP" = false ]; then\n'
           a4 = "# 6. Launch QEMU VM\n"
-          assert a0 in s and a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
+          a5 = 'truncate -s "$CODE_SIZE" "$OVMF_VARS"'
+          assert a0 in s and a1 in s and a2 in s and a3 in s and a4 in s and a5 in s, "Missing run-e2e.sh anchors"
           s = s.replace(a0, '[ "${E2E_BOOT_ONLY:-0}" = "1" ] || ' + a0, 1)
           s = s.replace(a1, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a1, 1)
           s = s.replace(a2, 'else\n    SKIP_SETUP=true\n    PACKAGE_QEMU_ARGS=()\n    [ -f ./test_key.saved ] && cp -a ./test_key.saved ./test_key\n    [ -f ./test_key.pub.saved ] && cp -a ./test_key.pub.saved ./test_key.pub\nfi\n\n' + a2, 1)
           s = s.replace(a3, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a3, 1)
           s = s.replace(a4, 'fi\n\nif [ "${E2E_PREPARE_ONLY:-0}" = "1" ]; then\n    cp -a ./test_key ./test_key.saved\n    cp -a ./test_key.pub ./test_key.pub.saved\n    step "=== E2E_PREPARE_ONLY=1: disk.raw prepared ==="\n    exit 0\nfi\n\n' + a4, 1)
+          s = s.replace(a5, '# skip truncate when CODE+VARS already equals 4MiB (Freedesktop SDK OVMF)\n        [ $((CODE_SIZE + $(stat -c %s "$OVMF_VARS"))) -eq 4194304 ] || ' + a5, 1)
           open(p, "w").write(s)
           PY
 

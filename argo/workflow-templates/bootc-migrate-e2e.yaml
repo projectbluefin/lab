@@ -277,7 +277,7 @@ spec:
           s = open(p).read()
           a1 = "# 3. Create SSH key for E2E automation\n"
           a2 = "# Install cleanup trap before any long-lived child processes are spawned"
-          a3 = "# 5. Inject SSH keys and configuration"
+          a3 = 'if [ "$SKIP_SETUP" = false ]; then\n'
           a4 = "# 6. Launch QEMU VM\n"
           assert a1 in s and a2 in s and a3 in s and a4 in s, "Missing run-e2e.sh anchors"
           s = s.replace(a1, 'if [ "${E2E_BOOT_ONLY:-0}" != "1" ]; then\n' + a1, 1)

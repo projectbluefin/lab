@@ -274,7 +274,7 @@ spec:
           mkfs.ext4 -q -L root -d "$R" /work/outer.raw
           rm -rf "$R"
 
-          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 10240 -smp 6 \
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu EPYC-Milan,+svm -m 10240 -smp 6 \
             -kernel /work/vmlinuz -initrd /work/initramfs.img \
             -append "root=/dev/vda rw selinux=0 systemd.firstboot=no console=ttyS0,115200" \
             -drive if=none,id=disk,file=/work/outer.raw,format=raw,cache=unsafe \

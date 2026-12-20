@@ -8,9 +8,9 @@ metadata:
       Full UEFI/OVMF/TPM2 QEMU end-to-end validation for bootc-migrate and
       bootc-rebase (Classic OSTree <-> Dakota ComposeFS).
 
-      Runs inside an ephemeral privileged pod (192.168.1.102:30500/dakota:testing)
-      with real GPT/ESP/btrfs/XFS/LVM/LUKS disk layouts, persistent OVMF_VARS.fd,
-      and optional swtpm vTPM2 + Secure Boot firmware.
+      Boots an ephemeral outer Dakota QEMU/KVM runner VM (with live udevd,
+      selinux=0 for host-independent bootc install xattrs, and nested KVM),
+      then executes tests/run-e2e.sh inside it over SSH.
   labels:
     app.kubernetes.io/component: qa-pipeline
     app.kubernetes.io/part-of: bluefin-test-suite
@@ -145,24 +145,23 @@ spec:
           runAsUser: 0
         resources:
           requests:
-            cpu: "4"
-            memory: "10Gi"
-            ephemeral-storage: "60Gi"
-          limits:
             cpu: "6"
-            memory: "14Gi"
+            memory: "12Gi"
             ephemeral-storage: "140Gi"
+          limits:
+            cpu: "8"
+            memory: "15Gi"
+            ephemeral-storage: "200Gi"
         volumeMounts:
           - name: dev
             mountPath: /dev
           - name: work
             mountPath: /work
-          - name: containers
-            mountPath: /var/lib/containers
-          - name: vartmp
-            mountPath: /var/tmp
         source: |
           set -euo pipefail
+          RUNNER_IMG="192.168.1.102:30500/dakota@sha256:d66f9ead616dd8266bdf6b66f6608980ad6a67723f6ade03bda39433e6d09521"
+          W=/work; cd "$W"
+
           echo "=== Cell: ${CELL_NAME} ==="
           echo "BASE_IMAGE=${BASE_IMAGE} TARGET_IMAGE=${TARGET_IMAGE} FILESYSTEM=${FILESYSTEM} DISK_SIZE=${DISK_SIZE} E2E_MODE=${E2E_MODE}"
           echo "E2E_LIVED_IN=${E2E_LIVED_IN} E2E_TPM_UNLOCK=${E2E_TPM_UNLOCK} E2E_FIRMWARE=${E2E_FIRMWARE} E2E_TEST_MODE=${E2E_TEST_MODE}"
@@ -170,65 +169,55 @@ spec:
           cleanup() {
             local rc=$?
             set +e
-            if [ -f /work/repo/qemu.pid ]; then
-              kill "$(cat /work/repo/qemu.pid 2>/dev/null)" 2>/dev/null || true
+            if [ -f /work/outer-qemu.pid ]; then
+              kill "$(cat /work/outer-qemu.pid 2>/dev/null)" 2>/dev/null || true
             fi
             pkill -f "qemu-system-x86_64" 2>/dev/null || true
-            pkill -f "swtpm" 2>/dev/null || true
-            if [ -f /work/repo/qemu.log ]; then
-              tail -n 200 /work/repo/qemu.log > /work/serial-tail.log 2>/dev/null || true
+            if [ -f /work/outer-serial.log ]; then
+              tail -n 200 /work/outer-serial.log > /work/serial-tail.log 2>/dev/null || true
             else
-              echo "No qemu.log generated" > /work/serial-tail.log
+              echo "No outer-serial.log generated" > /work/serial-tail.log
             fi
             if [ ! -f /work/sre-summary.txt ]; then
               echo "CELL=${CELL_NAME} RC=${rc}" > /work/sre-summary.txt
-              [ -f /tmp/e2e-migrate.log ] && tail -n 80 /tmp/e2e-migrate.log >> /work/sre-summary.txt || true
             fi
             echo "=== SRE SUMMARY (rc=${rc}) ==="
             cat /work/sre-summary.txt
           }
           trap cleanup EXIT
 
-          # 1. Host environment shims for run-e2e.sh inside privileged container
-          if [ ! -e /usr/share/OVMF ] && [ -d /usr/share/ovmf ]; then
-            ln -s /usr/share/ovmf /usr/share/OVMF
-          fi
-          mkdir -p /work/bin /run/udev
-          export PATH="/work/bin:${PATH}:/usr/sbin:/sbin"
-          REAL_PODMAN=$(command -v podman)
-          cat > /work/bin/podman <<SHIM
-          #!/bin/sh
-          if [ "\$1" = "run" ]; then
-            shift
-            exec "${REAL_PODMAN}" run -v /run/udev:/run/udev "\$@"
-          fi
-          exec "${REAL_PODMAN}" "\$@"
-          SHIM
-          chmod +x /work/bin/podman
-          cat > /work/bin/cargo <<'SHIM'
-          #!/bin/sh
-          echo "cargo shim: using prebuilt binaries"
-          exit 0
-          SHIM
-          chmod +x /work/bin/cargo
+          echo "=== 1. Unpack outer Dakota runner rootfs ==="
+          skopeo copy -q --src-tls-verify=false --dest-decompress "docker://${RUNNER_IMG}" oci:/work/oci:img
+          mkdir -p /work/root
+          MANI=$(jq -r '.manifests[0].digest' /work/oci/index.json | cut -d: -f2)
+          for L in $(jq -r '.layers[].digest' "/work/oci/blobs/sha256/${MANI}" | cut -d: -f2); do
+            tar -xpf "/work/oci/blobs/sha256/${L}" -C /work/root --xattrs --xattrs-include='*' --numeric-owner
+          done
+          rm -rf /work/oci
 
-          if ! sudo true 2>/dev/null; then
-            cat > /work/bin/sudo <<'SHIM'
-          #!/bin/sh
-          if [ "$1" = "env" ]; then
-            shift
-          fi
-          exec "$@"
-          SHIM
-            chmod +x /work/bin/sudo
+          R=/work/root
+          KVER=$(ls "$R/usr/lib/modules/" | head -1)
+          cp "$R/usr/lib/modules/${KVER}/vmlinuz" /work/vmlinuz
+          cp "$R/usr/lib/modules/${KVER}/initramfs.img" /work/initramfs.img
+
+          echo "=== 2. Inject SSH, OVMF symlink, Zot mirrors, and bootc-migrate bundle ==="
+          ssh-keygen -q -t ed25519 -f /work/key -N ""
+          mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/var/roothome/.ssh"
+          ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.target.wants/sshd.service"
+          ssh-keygen -A -f "$R" >/dev/null 2>&1 || true
+          cp /work/key.pub "$R/var/roothome/.ssh/authorized_keys"
+          chmod 700 "$R/var/roothome/.ssh"
+          chmod 600 "$R/var/roothome/.ssh/authorized_keys"
+
+          if [ ! -e "$R/usr/share/OVMF" ] && [ -d "$R/usr/share/ovmf" ]; then
+            ln -s ovmf "$R/usr/share/OVMF"
           fi
 
-          # 2. Configure podman/bootc mirrors to use Zot pull-through cache (:30501) and writable Zot (:30500)
-          mkdir -p /etc/containers/registries.conf.d
-          cat > /etc/containers/policy.json <<'POL'
+          mkdir -p "$R/etc/containers/registries.conf.d"
+          cat > "$R/etc/containers/policy.json" <<'POL'
           {"default":[{"type":"insecureAcceptAnything"}]}
           POL
-          cat > /etc/containers/registries.conf.d/zot-mirrors.conf <<'REG'
+          cat > "$R/etc/containers/registries.conf.d/zot-mirrors.conf" <<'REG'
           [[registry]]
           prefix = "ghcr.io"
           location = "ghcr.io"
@@ -259,27 +248,74 @@ spec:
           insecure = true
           REG
 
-          # 3. Extract prebuilt bootc-migrate, bootc-rebase, and tests/ from staged OCI bundle
-          rm -rf /work/oci /work/repo
-          mkdir -p /work/repo/target/release /work/repo/target/debug
-          skopeo copy -q --src-tls-verify=false "docker://${BOOTC_MIGRATE_IMAGE}" oci:/work/oci:bundle
-          MANI=$(jq -r '.manifests[0].digest' /work/oci/index.json | cut -d: -f2)
-          for L in $(jq -r '.layers[].digest' "/work/oci/blobs/sha256/${MANI}" | cut -d: -f2); do
-            tar -xpf "/work/oci/blobs/sha256/${L}" -C /work/repo
+          mkdir -p "$R/opt/e2e/repo/target/release" "$R/opt/e2e/repo/target/debug" "$R/opt/e2e/bin"
+          skopeo copy -q --src-tls-verify=false "docker://${BOOTC_MIGRATE_IMAGE}" oci:/work/oci-bm:bundle
+          BM_MANI=$(jq -r '.manifests[0].digest' /work/oci-bm/index.json | cut -d: -f2)
+          for L in $(jq -r '.layers[].digest' "/work/oci-bm/blobs/sha256/${BM_MANI}" | cut -d: -f2); do
+            tar -xpf "/work/oci-bm/blobs/sha256/${L}" -C "$R/opt/e2e/repo"
           done
-          rm -rf /work/oci
-          mv /work/repo/opt/bootc-migrate/tests /work/repo/tests
-          cp -a /work/repo/usr/local/bin/bootc-migrate /work/repo/target/release/bootc-migrate
-          cp -a /work/repo/usr/local/bin/bootc-rebase /work/repo/target/release/bootc-rebase
-          cp -a /work/repo/usr/local/bin/bootc-migrate /work/repo/target/debug/bootc-migrate
-          cp -a /work/repo/usr/local/bin/bootc-rebase /work/repo/target/debug/bootc-rebase
-          chmod +x /work/repo/target/release/* /work/repo/target/debug/* /work/repo/tests/*.sh /work/repo/tests/*.py
+          rm -rf /work/oci-bm
+          mv "$R/opt/e2e/repo/opt/bootc-migrate/tests" "$R/opt/e2e/repo/tests"
+          cp -a "$R/opt/e2e/repo/usr/local/bin/bootc-migrate" "$R/opt/e2e/repo/target/release/bootc-migrate"
+          cp -a "$R/opt/e2e/repo/usr/local/bin/bootc-rebase" "$R/opt/e2e/repo/target/release/bootc-rebase"
+          cp -a "$R/opt/e2e/repo/usr/local/bin/bootc-migrate" "$R/opt/e2e/repo/target/debug/bootc-migrate"
+          cp -a "$R/opt/e2e/repo/usr/local/bin/bootc-rebase" "$R/opt/e2e/repo/target/debug/bootc-rebase"
+          chmod +x "$R/opt/e2e/repo/target/release/"* "$R/opt/e2e/repo/target/debug/"* "$R/opt/e2e/repo/tests/"*.sh "$R/opt/e2e/repo/tests/"*.py
 
-          # 4. Run the upstream E2E harness
-          cd /work/repo
+          cat > "$R/opt/e2e/bin/cargo" <<'SHIM'
+          #!/bin/sh
+          echo "cargo shim: using prebuilt binaries"
+          exit 0
+          SHIM
+          chmod +x "$R/opt/e2e/bin/cargo"
+
+          echo "=== 3. Build 150G sparse outer ext4 disk and boot outer KVM VM ==="
+          truncate -s 150G /work/outer.raw
+          mkfs.ext4 -q -L root -d "$R" /work/outer.raw
+          rm -rf "$R"
+
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 10240 -smp 6 \
+            -kernel /work/vmlinuz -initrd /work/initramfs.img \
+            -append "root=/dev/vda rw selinux=0 systemd.firstboot=no console=ttyS0,115200" \
+            -drive if=none,id=disk,file=/work/outer.raw,format=raw,cache=unsafe \
+            -device virtio-blk-pci,drive=disk \
+            -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+            -display none -serial file:/work/outer-serial.log -daemonize -pidfile /work/outer-qemu.pid
+
+          SSH="ssh -i /work/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=3 -p 2222 root@127.0.0.1"
+          for i in $(seq 1 120); do
+            $SSH true 2>/dev/null && break
+            sleep 3
+          done
+          if ! $SSH true 2>/dev/null; then
+            echo "ERROR: outer runner VM SSH never came up" >&2
+            tail -n 80 /work/outer-serial.log >&2 || true
+            exit 1
+          fi
+          echo "Outer runner VM SSH up!"
+
+          $SSH 'test -c /dev/kvm && echo "Nested KVM active" || { echo "ERROR: /dev/kvm missing in outer VM"; exit 1; }'
+
+          echo "=== 4. Execute tests/run-e2e.sh inside outer runner VM ==="
           START_TS=$(date +%s)
           set +e
-          bash ./tests/run-e2e.sh
+          $SSH \
+            "export PATH='/opt/e2e/bin:'\"\$PATH\"':/usr/sbin:/sbin'; \
+             export BASE_IMAGE='${BASE_IMAGE}' \
+                    TARGET_IMAGE='${TARGET_IMAGE}' \
+                    FILESYSTEM='${FILESYSTEM}' \
+                    DISK_SIZE='${DISK_SIZE}' \
+                    E2E_MODE='${E2E_MODE}' \
+                    E2E_LIVED_IN='${E2E_LIVED_IN}' \
+                    E2E_TPM_UNLOCK='${E2E_TPM_UNLOCK}' \
+                    E2E_FIRMWARE='${E2E_FIRMWARE}' \
+                    E2E_TEST_MODE='${E2E_TEST_MODE}' \
+                    BOOTC_MIGRATE_ALLOW_UNSIGNED='${BOOTC_MIGRATE_ALLOW_UNSIGNED}' \
+                    E2E_FILL_DISK='${E2E_FILL_DISK}' \
+                    E2E_POWER_LOSS='${E2E_POWER_LOSS}' \
+                    E2E_RERUN='${E2E_RERUN}' \
+                    E2E_EXPECT_OS_ID='${E2E_EXPECT_OS_ID}'; \
+             cd /opt/e2e/repo && bash ./tests/run-e2e.sh"
           E2E_RC=$?
           set -e
           END_TS=$(date +%s)
@@ -293,10 +329,8 @@ spec:
             echo "TARGET_IMAGE=${TARGET_IMAGE}"
             echo "FILESYSTEM=${FILESYSTEM}"
             echo "E2E_MODE=${E2E_MODE}"
-            if [ -f /tmp/e2e-migrate.log ]; then
-              echo "--- MIGRATION PHASES ---"
-              grep -E '^=== Phase|^=== MIGRATION|bootc-migrate|bootc-rebase|FAIL:|ERROR:|OK:' /tmp/e2e-migrate.log | tail -n 60 || true
-            fi
+            echo "--- INNER MIGRATION LOG TAIL ---"
+            $SSH "grep -E '^=== Phase|^=== MIGRATION|bootc-migrate|bootc-rebase|FAIL:|ERROR:|OK:' /tmp/e2e-migrate.log 2>/dev/null | tail -n 60" 2>/dev/null || true
           } > /work/sre-summary.txt
 
           exit "${E2E_RC}"
@@ -307,10 +341,4 @@ spec:
             path: /dev
         - name: work
           emptyDir:
-            sizeLimit: 100Gi
-        - name: containers
-          emptyDir:
-            sizeLimit: 60Gi
-        - name: vartmp
-          emptyDir:
-            sizeLimit: 30Gi
+            sizeLimit: 190Gi

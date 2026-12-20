@@ -5,7 +5,7 @@ metadata:
   namespace: argo
   annotations:
     description: |
-      Runs Bluefin BDD suites (smoke, common, developer, software, system)
+      Runs Bluefin BDD suites (smoke, common, developer, software)
       inside a nested, systemd-booted target OCI container. The privileged
       Podman host remains Kubernetes-native and bypasses KubeVirt
       virtualization; qecore-headless runs against the nested GDM session.
@@ -679,12 +679,22 @@ spec:
         BEHAVE_TAGS="@@BEHAVE_TAGS@@"
 
         case "${SUITE}" in
-          smoke|common|developer|software|system) ;;
+          smoke|common|developer|software) ;;
           *)
             echo "Unsupported container suite: ${SUITE}" >&2
             exit 2
             ;;
         esac
+
+        # Fail fast when the configured suite does not exist in the cloned
+        # testsuite (e.g. the phantom `system` suite, #1173): behave would
+        # otherwise die with "No steps directory" after the nested target
+        # has already been provisioned. A missing suite is a catalog error,
+        # never a pass or a skip.
+        if [[ ! -d "/workspace/testsuite/tests/${SUITE}/features" ]]; then
+          echo "ERROR: suite '${SUITE}' does not exist in testsuite (tests/${SUITE}/features missing); refusing to run a nonexistent suite" >&2
+          exit 2
+        fi
 
         echo "Waiting for GNOME Shell AT-SPI to start..." >&2
         python3 /workspace/testsuite/tests/shared/wait_for_shell.py

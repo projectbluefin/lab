@@ -323,9 +323,9 @@ Argo DAG semantics: a task with `depends: "X.Succeeded"` is **Omitted** (not an 
 **Optional upstream:** when a task has its own `when` guard and a downstream task must run regardless of whether the upstream was skipped, use OR:
 
 ```yaml
-- name: run-system
+- name: run-common
   depends: "(run-software.Succeeded || run-software.Skipped)"
-  when: "'{{workflow.parameters.suites}}' =~ 'system'"
+  when: "'{{workflow.parameters.suites}}' =~ 'common'"
 ```
 
 This fires `run-system` whether `run-software` succeeded or was skipped by its own `when` condition.

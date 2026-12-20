@@ -37,8 +37,8 @@ template add or rename.
   evidence.
 - **Parameters:** `image`, `image-tag`, `image-digest`, `suites`, `variant`, `branch`,
   `testsuite-branch`, `testsuite-repo`.
-- **DAG:** parallel `test-lane` items (`smoke`, `common`, `developer`, `software`,
-  `system`) through `run-container-tests`, filtered by `suites`.
+- **DAG:** parallel `test-lane` items (`smoke`, `common`, `developer`, `software`)
+  through `run-container-tests`, filtered by `suites`.
 - **Just recipe:** `run-dakota-qa`.
 - **PR review:** use the [Dakota PR review skill](../skills/dakota-pr-review/SKILL.md). Build the exact PR SHA first, then run smoke and required E2E suites against the resulting image. If lab validation identifies a scoped PR defect, repair the PR branch, rebuild from its new SHA, rerun E2E, and merge directly only after a fresh pass.
 
@@ -338,7 +338,7 @@ every new multi-GB image even when QA was skipped.
 
 | CronWorkflow | Time (UTC) | Pipeline | Parameters |
 | --- | --- | --- | --- |
-| `nightly-dakota` | 03:00 | `dakota-qa-pipeline` | `image=ghcr.io/projectbluefin/dakota`, `image-tag=testing`, `suites=smoke,developer,system`, `variant=dakota` |
+| `nightly-dakota` | 03:00 | `dakota-qa-pipeline` | `image=ghcr.io/projectbluefin/dakota`, `image-tag=testing`, `suites=smoke,developer`, `variant=dakota` |
 | `orphan-vm-cleanup` | every 30 min | inline | Delete KubeVirt test VMs whose parent workflow is gone or terminal |
 | `orphan-pod-gc` | every 30 min | inline | Delete ContainerStatusUnknown and stale Failed pods Argo podGC missed |
 

@@ -295,6 +295,20 @@ spec:
           s = s.replace('"/var/tmp/bootc-rebase ', '"BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-rebase ')
           # Mask flatpak-preinstall.service so Flathub downloads do not hold is-system-running --wait
           s = s.replace('systemctl mask uupd.timer fwupd-refresh.timer', 'systemctl mask uupd.timer fwupd-refresh.timer flatpak-preinstall.service')
+          # Inject Zot LAN pull-through mirrors into every inner guest VM so Phase 2/3 pulls hit 192.168.1.102:30501 instead of WAN
+          df_end = '           /etc/systemd/system/sockets.target.wants/e2e-sshd.socket\nDOCKERFILE\n'
+          assert df_end in s, "Missing DOCKERFILE end anchor"
+          zot_conf = (
+              '           /etc/systemd/system/sockets.target.wants/e2e-sshd.socket && \\\n'
+              '    mkdir -p /etc/containers/registries.conf.d && \\\n'
+              '    printf \'[[registry]]\\nprefix = "ghcr.io"\\nlocation = "ghcr.io"\\n[[registry.mirror]]\\nlocation = "192.168.1.102:30501/ghcr"\\ninsecure = true\\n\\n'
+              '[[registry]]\\nprefix = "quay.io"\\nlocation = "quay.io"\\n[[registry.mirror]]\\nlocation = "192.168.1.102:30501/quay"\\ninsecure = true\\n\\n'
+              '[[registry]]\\nprefix = "docker.io"\\nlocation = "docker.io"\\n[[registry.mirror]]\\nlocation = "192.168.1.102:30501/docker"\\ninsecure = true\\n\\n'
+              '[[registry]]\\nlocation = "192.168.1.102:30500"\\ninsecure = true\\n\\n'
+              '[[registry]]\\nlocation = "192.168.1.102:30501"\\ninsecure = true\\n\' > /etc/containers/registries.conf.d/zot-mirrors.conf\n'
+              'DOCKERFILE\n'
+          )
+          s = s.replace(df_end, zot_conf, 1)
           open(p, "w").write(s)
           PY
 

@@ -293,6 +293,8 @@ spec:
           s = s.replace('MIGRATE_CMD="BOOTC_MIGRATE_DEBUG_BOOT=1 python3 /var/tmp/tui-e2e-driver.py ', 'MIGRATE_CMD="BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} BOOTC_MIGRATE_DEBUG_BOOT=1 python3 /var/tmp/tui-e2e-driver.py ')
           s = s.replace('MIGRATE_CMD="/var/tmp/bootc-rebase ', 'MIGRATE_CMD="BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-rebase ')
           s = s.replace('"/var/tmp/bootc-rebase ', '"BOOTC_MIGRATE_ALLOW_UNSIGNED=${BOOTC_MIGRATE_ALLOW_UNSIGNED:-0} /var/tmp/bootc-rebase ')
+          # Mask flatpak-preinstall.service so Flathub downloads do not hold is-system-running --wait
+          s = s.replace('systemctl mask uupd.timer fwupd-refresh.timer', 'systemctl mask uupd.timer fwupd-refresh.timer flatpak-preinstall.service')
           open(p, "w").write(s)
           PY
 

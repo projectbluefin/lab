@@ -298,15 +298,85 @@ spec:
                 if [ -f "${RAW_DIR}/index.json" ] && [ -f "${RAW_DIR}/oci-layout" ]; then
                   mv "${RAW_DIR}" "${OCI_DIR}"
                 else
-                  echo "Export is not an OCI layout — wrapping raw files in a scratch OCI image"
-                  cat <<EOF > "${RAW_DIR}/Containerfile"
-                FROM scratch
-                COPY . /
-                EOF
-                  podman build --tls-verify=false -t "localhost/${TAG}:latest" -f "${RAW_DIR}/Containerfile" "${RAW_DIR}"
-                  podman push "localhost/${TAG}:latest" "oci:${OCI_DIR}"
-                  podman rmi "localhost/${TAG}:latest" 2>/dev/null || true
+                  echo "Export is not an OCI layout — wrapping raw files in a scratch OCI 1.0 layout"
+                  mkdir -p "${OCI_DIR}/blobs/sha256"
+                  LAYER_TAR="${OCI_DIR}/layer.tar"
+                  tar -C "${RAW_DIR}" -cf "${LAYER_TAR}" .
                   rm -rf "${RAW_DIR}"
+                  python3 - "${OCI_DIR}" "${LAYER_TAR}" <<'PY'
+                import hashlib
+                import json
+                import os
+                import sys
+
+                oci_dir, layer_tar = sys.argv[1], sys.argv[2]
+                blobs_dir = os.path.join(oci_dir, "blobs", "sha256")
+
+                def sha256_file(path: str) -> tuple[str, int]:
+                    h = hashlib.sha256()
+                    size = 0
+                    with open(path, "rb") as f:
+                        while chunk := f.read(1024 * 1024):
+                            h.update(chunk)
+                            size += len(chunk)
+                    return h.hexdigest(), size
+
+                def write_blob(obj: dict) -> tuple[str, int]:
+                    data = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+                    digest = hashlib.sha256(data).hexdigest()
+                    with open(os.path.join(blobs_dir, digest), "wb") as f:
+                        f.write(data)
+                    return digest, len(data)
+
+                layer_digest, layer_size = sha256_file(layer_tar)
+                os.replace(layer_tar, os.path.join(blobs_dir, layer_digest))
+
+                config = {
+                    "architecture": "amd64",
+                    "os": "linux",
+                    "rootfs": {
+                        "type": "layers",
+                        "diff_ids": [f"sha256:{layer_digest}"],
+                    },
+                }
+                config_digest, config_size = write_blob(config)
+
+                manifest = {
+                    "schemaVersion": 2,
+                    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "config": {
+                        "mediaType": "application/vnd.oci.image.config.v1+json",
+                        "digest": f"sha256:{config_digest}",
+                        "size": config_size,
+                    },
+                    "layers": [
+                        {
+                            "mediaType": "application/vnd.oci.image.layer.v1.tar",
+                            "digest": f"sha256:{layer_digest}",
+                            "size": layer_size,
+                        }
+                    ],
+                }
+                manifest_digest, manifest_size = write_blob(manifest)
+
+                with open(os.path.join(oci_dir, "oci-layout"), "w", encoding="utf-8") as f:
+                    json.dump({"imageLayoutVersion": "1.0.0"}, f, separators=(",", ":"))
+
+                index = {
+                    "schemaVersion": 2,
+                    "mediaType": "application/vnd.oci.image.index.v1+json",
+                    "manifests": [
+                        {
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "digest": f"sha256:{manifest_digest}",
+                            "size": manifest_size,
+                            "platform": {"architecture": "amd64", "os": "linux"},
+                        }
+                    ],
+                }
+                with open(os.path.join(oci_dir, "index.json"), "w", encoding="utf-8") as f:
+                    json.dump(index, f, separators=(",", ":"))
+                PY
                 fi
                 echo "=== OCI layout ready for publish ==="
           - name: publish

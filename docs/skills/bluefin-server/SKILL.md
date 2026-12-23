@@ -55,9 +55,11 @@ just run-bluefin-server-build ref=<branch>
 ```
 
 The pipeline builds `oci/bluefin-server-image.bst` (OS DDI, UKIs, netboot ESP,
-USB installer, sysexts, signed `SHA256SUMS`) and pushes the export as a
-`FROM scratch` image. Take files out with
-`podman create` + `podman export | tar -x`.
+USB installer, sysexts, signed `SHA256SUMS`). When a checkout is not already an
+OCI layout, `bst-build-re` wraps the raw files directly into an OCI 1.0 layout
+with `tar` + Python (no `podman`/overlayfs) and pushes via `skopeo`. Take files
+out with `skopeo copy --dest-decompress` + `tar -xf` (or `podman create` +
+`podman export | tar -x`).
 
 ### Commit gate and installer testing
 

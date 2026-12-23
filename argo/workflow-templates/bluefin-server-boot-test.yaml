@@ -105,31 +105,56 @@ spec:
             mountPath: /mnt/target
         source: |
           set -euo pipefail
-          dnf install -y -q zstd podman 2>&1 | tail -5 || true
           mkdir -p /mnt/installer /mnt/target
-          rm -rf /mnt/installer/stage
-          mkdir -p /mnt/installer/stage
+          OCI_DIR=/mnt/installer/oci
+          rm -rf "${OCI_DIR}" /mnt/installer/stage
+          mkdir -p "${OCI_DIR}" /mnt/installer/stage
 
           echo "Pulling installer image: {{inputs.parameters.installer-image}}"
-          podman pull --tls-verify=false "{{inputs.parameters.installer-image}}"
-          CTR=$(podman create "{{inputs.parameters.installer-image}}")
-          # Scratch images have no shell; copy all contents out and locate the raw.zst.
-          # OCI images produced here are FROM scratch with no shell, so export
-          # the rootfs tarball and extract it instead of using podman cp globs.
-          podman export "${CTR}" | tar -C /mnt/installer/stage -xf -
-          podman rm "${CTR}" >/dev/null
+          skopeo copy -q --src-tls-verify=false --dest-decompress \
+            "docker://{{inputs.parameters.installer-image}}" \
+            "oci:${OCI_DIR}:img"
 
-          RAWZST=$(find /mnt/installer/stage -maxdepth 2 -name 'bluefin-server-installer-*.raw.zst' | head -n1)
-          if [[ -z "${RAWZST}" ]]; then
-            echo "ERROR: could not locate bluefin-server-installer-*.raw.zst"
+          python3 - "${OCI_DIR}" /mnt/installer/stage <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          oci_dir, stage_dir = sys.argv[1], sys.argv[2]
+          with open(os.path.join(oci_dir, "index.json"), encoding="utf-8") as f:
+              index = json.load(f)
+          manifest_digest = index["manifests"][0]["digest"].split(":", 1)[1]
+          manifest_path = os.path.join(oci_dir, "blobs", "sha256", manifest_digest)
+          with open(manifest_path, encoding="utf-8") as f:
+              manifest = json.load(f)
+          for layer in manifest.get("layers", []):
+              layer_digest = layer["digest"].split(":", 1)[1]
+              blob = os.path.join(oci_dir, "blobs", "sha256", layer_digest)
+              subprocess.run(["tar", "-C", stage_dir, "-xf", blob], check=True)
+          PY
+
+          RAW=$(find /mnt/installer/stage -maxdepth 2 -name 'bluefin-server-installer_*.raw' | head -n1 || true)
+          RAWZST=$(find /mnt/installer/stage -maxdepth 2 -name 'bluefin-server-installer-*.raw.zst' | head -n1 || true)
+          # KubeVirt expects a filesystem-backed PVC to contain the disk image
+          # as /disk.img at the volume root.
+          if [[ -n "${RAW}" ]]; then
+            echo "Found uncompressed installer image: ${RAW}"
+            mv "${RAW}" /mnt/installer/disk.img
+          elif [[ -n "${RAWZST}" ]]; then
+            echo "Found installer archive: ${RAWZST}"
+            if command -v zstd >/dev/null 2>&1; then
+              zstd -d --rm "${RAWZST}" -o /mnt/installer/disk.img
+            else
+              echo "ERROR: found ${RAWZST} but zstd is not installed in lab-runner" >&2
+              exit 1
+            fi
+          else
+            echo "ERROR: could not locate bluefin-server-installer_*.raw or bluefin-server-installer-*.raw.zst" >&2
             find /mnt/installer/stage -type f -maxdepth 3 >&2
             exit 1
           fi
-          echo "Found installer archive: ${RAWZST}"
-          # KubeVirt expects a filesystem-backed PVC to contain the disk image
-          # as /disk.img at the volume root.
-          zstd -d --rm "${RAWZST}" -o /mnt/installer/disk.img
-          rm -rf /mnt/installer/stage
+          rm -rf "${OCI_DIR}" /mnt/installer/stage
           ls -lh /mnt/installer/disk.img
 
           echo "Creating blank target disk ({{inputs.parameters.target-disk-size}})"
@@ -189,6 +214,8 @@ spec:
               spec:
                 priorityClassName: lab-test-vm
                 domain:
+                  machine:
+                    type: q35
                   firmware:
                     bootloader:
                       efi:
@@ -211,8 +238,6 @@ spec:
                     interfaces:
                       - name: default
                         masquerade: {}
-                    machine:
-                      type: q35
                 networks:
                   - name: default
                     pod: {}
@@ -264,18 +289,44 @@ spec:
             exit 1
           fi
 
-          # Verify the target disk now has a root partition labelled by repart.
+          # Verify the target disk now has a usr/root partition labelled by repart.
+          # Accept modern bluefin_usr_* partitions as well as legacy bluefin-server-root-a.
           ROOT_LABEL=""
           if command -v sfdisk >/dev/null 2>&1; then
-            if sfdisk --dump /mnt/target/disk.img 2>/dev/null | grep -q 'name="bluefin-server-root-a"'; then
-              ROOT_LABEL="bluefin-server-root-a"
-            fi
+            ROOT_LABEL=$(sfdisk --dump /mnt/target/disk.img 2>/dev/null | sed -nE 's/.*name="(bluefin_usr_[^"]+|bluefin-server-root-a)".*/\1/p' | head -n1 || true)
+          fi
+          if [[ -z "${ROOT_LABEL}" ]]; then
+            ROOT_LABEL=$(python3 - /mnt/target/disk.img <<'PY'
+          import struct
+          import sys
+
+          with open(sys.argv[1], "rb") as f:
+              f.seek(512)
+              hdr = f.read(92)
+              if len(hdr) < 92 or hdr[:8] != b"EFI PART":
+                  sys.exit(0)
+              part_lba, num_parts, part_size = struct.unpack_from("<QII", hdr, 72)
+              if part_size < 128 or num_parts == 0:
+                  sys.exit(0)
+              f.seek(part_lba * 512)
+              for _ in range(num_parts):
+                  entry = f.read(part_size)
+                  if len(entry) < 128:
+                      break
+                  if entry[:16] == b"\x00" * 16:
+                      continue
+                  name = entry[56:128].decode("utf-16le", errors="ignore").split("\x00", 1)[0]
+                  if name == "bluefin-server-root-a" or name.startswith("bluefin_usr_"):
+                      print(name)
+                      break
+          PY
+            )
           fi
           if [[ -z "${ROOT_LABEL}" ]]; then
             LOOP=$(losetup -f --show -P /mnt/target/disk.img 2>/dev/null || true)
             if [[ -n "${LOOP}" ]]; then
               for _ in $(seq 1 10); do
-                ROOT_LABEL=$(lsblk -pno NAME,LABEL "${LOOP}" 2>/dev/null | awk '$2=="bluefin-server-root-a"{print $1}' || true)
+                ROOT_LABEL=$(lsblk -pno NAME,LABEL "${LOOP}" 2>/dev/null | awk '$2 ~ /^bluefin_usr_/ || $2 == "bluefin-server-root-a" {print $2; exit}' || true)
                 [[ -n "${ROOT_LABEL}" ]] && break
                 sleep 1
               done
@@ -283,11 +334,11 @@ spec:
             fi
           fi
           if [[ -z "${ROOT_LABEL}" ]]; then
-            echo "ERROR: target disk missing bluefin-server-root-a partition" >&2
+            echo "ERROR: target disk missing bluefin_usr_* or bluefin-server-root-a partition" >&2
             sfdisk --dump /mnt/target/disk.img 2>/dev/null || true
             exit 1
           fi
-          echo "Install verified: root partition labeled bluefin-server-root-a"
+          echo "Install verified: partition labeled ${ROOT_LABEL}"
 
     - name: boot-installed
       inputs:
@@ -349,6 +400,8 @@ spec:
               spec:
                 priorityClassName: lab-test-vm
                 domain:
+                  machine:
+                    type: q35
                   firmware:
                     bootloader:
                       efi:
@@ -367,8 +420,6 @@ spec:
                     interfaces:
                       - name: default
                         masquerade: {}
-                    machine:
-                      type: q35
                 networks:
                   - name: default
                     pod: {}
@@ -455,6 +506,9 @@ spec:
           requests:
             cpu: "100m"
             memory: 128Mi
+          limits:
+            cpu: "500m"
+            memory: 256Mi
         source: |
           set -euo pipefail
           VM="{{inputs.parameters.vm-name}}"

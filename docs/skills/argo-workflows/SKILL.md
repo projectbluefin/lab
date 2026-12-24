@@ -217,6 +217,20 @@ The workflow authoring guidance is split by topic:
   constant pipeline identifiers and bounded states. Workflow-level completion
   metrics are safe only when the workflow status truthfully represents the
   publish result; non-blocking or transitional DAG branches must be fixed first.
+- **Dakota-on-Dakota artifact verification**: Never claim Dakota runtime proof
+  from an `ubuntu:*`, `debian:*`, or `fedora:*` pod, and never verify a PR that
+  touches `elements/` or `files/` by injecting files into `:testing` after
+  boot. Build the PR's exact commit SHA through `dakota-build-pipeline`
+  (`image-tag: pr-<N>`, `variants: default`) and boot that built artifact from
+  the local Zot `dakota:testing` (or `dakota:pr-<N>`) image. Verify both
+  positive and negative/inert paths (e.g., opt-in kernel command line present
+  vs absent; upgrade transition vs same-digest skip), retain logs with
+  `podGC.deleteDelayDuration: 1h`, and capture verbatim probe output before
+  pushing speculative CI iterations. For loopback
+  `bootc install to-disk --via-loopback` in a privileged pod, mount `/dev` and
+  read-only `/run/udev` with `emptyDir` `/var/lib/containers`, and do **not**
+  set `hostPID: true` alongside an `emptyDir` `/var/lib/containers` (PID 1's
+  mount namespace hides the pod's pulled image).
 
 ## Verification
 
@@ -268,3 +282,7 @@ Before marking any WorkflowTemplate change done:
       templates, and labels are limited to low-cardinality constants/states
 - [ ] Registry workflows use a pinned image that actually contains every CLI
       invoked by the script, with flags valid for that exact version
+- [ ] Dakota PR verification runs on local Zot `dakota:*` (zero foreign base
+      images); `elements/`/`files/` PRs are built via `dakota-build-pipeline`
+      and tested in both positive and negative/inert paths with verbatim probe
+      output captured under `podGC.deleteDelayDuration: 1h`

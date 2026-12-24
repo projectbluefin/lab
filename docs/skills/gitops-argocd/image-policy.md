@@ -35,10 +35,12 @@ general-purpose base box. Concretely:
 - **Air-gap capable.** Every dependency is a pinned artifact that can be
   mirrored into zot ahead of time.
 
-**Do not use RPM or `dnf` for image composition or package installation. Not
-at runtime, not in a Containerfile, not "just this once" in a builder stage.**
-No SRPM, Packit, or RPM build pipelines exist in this lab. Removing this legacy
-tooling is the point of the project.
+**Do not use distro package managers (`apt`/`apt-get`, `dnf`, `apk`) or foreign
+base boxes (`ubuntu:*`, `debian:*`, `fedora:*`) for image composition, package
+installation, or Dakota verification pods — not at runtime, not in a
+Containerfile, not "just this once" in a builder stage.** No SRPM, Packit, or RPM
+build pipelines exist in this lab. Removing this legacy tooling is the point of
+the project.
 
 **When the org does not already publish what you need, the answer is to add an
 image to [`fsdk-containers`](https://github.com/projectbluefin/fsdk-containers)
@@ -69,6 +71,13 @@ contents when bumping.
 | `lab-runner` | bash, curl, git, jq, yq, python3 + PyYAML, kubectl, argo, just, skopeo, tar | oras, podman |
 | `skopeo` | skopeo 1.24.0 | any shell (distroless, no entrypoint: set `command: [skopeo]`) |
 | `bluefin` | full ffmpeg (libx265, libsvtav1, ffv1, prores_ks), Mesa RADV, git, curl, tar, xz, python3 | — |
+| `dakota` (local Zot `:testing` / `:pr-<N>`) | `qemu-system-x86_64`, `ovmf`, `podman`, `skopeo`, `just`, `bootc`, `crun`, `udevadm`, `nft`, `python3`, `jq`, `git`, `sudo` | `runc`, `bcvk`, `oras`, `virtiofsd` on `$PATH` |
+
+**Verify Dakota on Dakota.** Ad-hoc verification pods for Dakota PRs must run
+on the local Zot `dakota:testing` (or `dakota:pr-<N>`) image, never on
+`ubuntu:*`, `debian:*`, or `fedora:*`. Foreign containers ship different
+toolchains (`runc` vs `crun`, different `podman`/`qemu`/`bootc`/`just` versions
+and OVMF paths) and mask real Dakota incompatibilities.
 
 `bluefin` is an ostree/bootc image: `/opt` → `/var/opt`, `/usr/local` → `/var/usrlocal` and `/root` → `/var/roothome`, and `/var` is empty at build time. Install into `/usr/lib`, and set `HOME` to a real in-image path or anything writing to it fails with `FileExistsError`/`NotDir`.
 

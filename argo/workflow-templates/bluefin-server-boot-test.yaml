@@ -25,11 +25,20 @@ spec:
   serviceAccountName: argo
   entrypoint: pipeline
   onExit: teardown
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterCompletion: 86400
+    secondsAfterFailure: 604800
+  podGC:
+    strategy: OnWorkflowCompletion
+    deleteDelayDuration: 1h
+  volumeClaimGC:
+    strategy: OnWorkflowCompletion
 
   arguments:
     parameters:
       - name: installer-image
-        value: "192.168.1.102:30500/bluefin-server-installer:latest"
+        value: "192.168.1.102:30500/bluefin-server-image:latest"
       - name: target-disk-size
         value: "20G"
 

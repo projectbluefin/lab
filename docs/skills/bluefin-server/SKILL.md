@@ -64,13 +64,14 @@ out with `skopeo copy --dest-decompress` + `tar -xf` (or `podman create` +
 ### Commit gate and installer testing
 
 `bst-commit-poller` builds every new `main` commit and reports a "Lab build"
-status on it. `bluefin-server-boot-test` still targets the removed Flatcar
-installer and is not chained: the offline USB installer needs an unattended
-path that works under KubeVirt (plaintext `.cred` files in the stick's
-`/loader/credentials/` are not applied), tracked in projectbluefin/server#265.
-Until then, test the installer interactively: pull the image set from Zot and
-boot `bluefin-server-installer_<ver>.raw` in QEMU/OVMF, or in a KubeVirt VM and
-take screenshots with `virtctl vnc screenshot`.
+status on it. `bluefin-server-boot-test` now defaults to
+`192.168.1.102:30500/bluefin-server-image:latest`, and is not chained until
+the offline USB installer has an unattended path under KubeVirt (plaintext
+`.cred` files in the stick's `/loader/credentials/` are not applied; tracked in
+projectbluefin/server#265). Dev-key lab builds never substitute for testing
+the release-signed `:testing` channel: pull `ghcr.io/projectbluefin/bluefin-server:latest`
+and `:testing` directly with `oras` and verify both against
+`files/os/sysupdate-keys/import-pubring.gpg`.
 
 ### Rotate or recreate the dev keys
 

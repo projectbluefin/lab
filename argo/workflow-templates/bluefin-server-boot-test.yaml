@@ -9,9 +9,9 @@ metadata:
 
       - Pulls the published installer OCI from the lab Zot registry.
       - Decompresses the installer raw disk into a PVC.
-      - Boots a KubeVirt VM from the installer disk with a blank target disk.
+      - Boots a KubeVirt VM (UEFI Secure Boot + SMM) from the installer disk with a blank target disk.
       - Waits for the unattended installer (systemd-sysinstall) to power off.
-      - Re-boots the VM from the installed target disk only.
+      - Re-boots the VM (UEFI Secure Boot + SMM) from the installed target disk only.
       - Verifies from the serial log that the installed OS reaches a systemd
         target without panic/FATAL markers.
 
@@ -225,10 +225,13 @@ spec:
                 domain:
                   machine:
                     type: q35
+                  features:
+                    smm:
+                      enabled: true
                   firmware:
                     bootloader:
                       efi:
-                        secureBoot: false
+                        secureBoot: true
                   cpu:
                     cores: 2
                   memory:
@@ -411,10 +414,13 @@ spec:
                 domain:
                   machine:
                     type: q35
+                  features:
+                    smm:
+                      enabled: true
                   firmware:
                     bootloader:
                       efi:
-                        secureBoot: false
+                        secureBoot: true
                   cpu:
                     cores: 2
                   memory:

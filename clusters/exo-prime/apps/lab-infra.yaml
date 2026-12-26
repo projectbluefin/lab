@@ -24,6 +24,11 @@ spec:
         - .spec.volumeClaimTemplates[]?.apiVersion
         - .spec.volumeClaimTemplates[]?.kind
         - .spec.volumeClaimTemplates[]?.status
+    - group: apps
+      kind: Deployment
+      namespace: llm-d
+      jsonPointers:
+        - /spec/replicas
   syncPolicy:
     automated:
       prune: true

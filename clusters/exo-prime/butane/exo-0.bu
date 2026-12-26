@@ -98,14 +98,14 @@ storage:
           RequiredForOnline=no
 
           [Network]
-          Address=10.99.0.6/30
+          Address=10.99.0.1/30
           IPv6AcceptRA=no
           LinkLocalAddressing=no
 
           # Peer PodCIDR route in table 40 for USB4 direct mesh
           [Route]
-          Destination=10.244.0.0/24
-          Gateway=10.99.0.5
+          Destination=10.244.2.0/24
+          Gateway=10.99.0.2
           Table=40
 
           # Ensure DNS (port 53) always resolves via main table
@@ -121,7 +121,7 @@ storage:
 
           # Route peer PodCIDR via table 40 over USB4
           [RoutingPolicyRule]
-          To=10.244.0.0/24
+          To=10.244.2.0/24
           Table=40
           Priority=5209
     - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf

@@ -18,6 +18,8 @@ spec:
   serviceAccountName: argo
   templates:
     - name: build
+      nodeSelector:
+        lab.projectbluefin.io/role: compute
       affinity:
         nodeAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:

@@ -163,6 +163,9 @@ lint:
     @echo "Linting argo/bootstrap/ (offline)..."
     @argo lint --offline argo/bootstrap/
     @echo "✔ bootstrap: no linting errors found!"
+    @echo "Linting clusters/exo-prime/workflow-templates/ (offline)..."
+    @argo lint --offline clusters/exo-prime/workflow-templates/
+    @echo "✔ exo-prime workflow-templates: no linting errors found!"
     @echo "Checking semaphore topology..."
     @python3 -m pytest -q tests/unit/test_semaphore_topology.py
     @echo "Checking dakota build variants stay narrowable..."

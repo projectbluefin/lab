@@ -564,13 +564,11 @@ spec:
         lab.projectbluefin.io/usb4-mesh: exo-pair
       affinity:
         podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchLabels:
-                    app: buildgrid-cas
-                topologyKey: kubernetes.io/hostname
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: buildgrid-cas
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: bgd
           image: 192.168.1.248:5000/buildgrid/buildgrid@sha256:9e34bf3745545686a52b368b62ed27fbfcde3522eaa6e2fd4c360e6f38e9f8db

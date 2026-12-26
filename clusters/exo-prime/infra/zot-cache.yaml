@@ -21,7 +21,9 @@ data:
       "distSpecVersion": "1.1.0",
       "storage": {
         "rootDirectory": "/var/lib/registry",
-        "gc": true
+        "gc": true,
+        "gcDelay": "2h",
+        "gcInterval": "24h"
       },
       "http": {
         "address": "0.0.0.0",
@@ -231,11 +233,12 @@ kind: Service
 metadata:
   name: zot-cache
   namespace: local-registry
+  annotations:
+    metallb.io/loadBalancerIPs: "192.168.1.249"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
   type: LoadBalancer
-  loadBalancerIP: 192.168.1.249
   selector:
     app: zot-cache
   ports:

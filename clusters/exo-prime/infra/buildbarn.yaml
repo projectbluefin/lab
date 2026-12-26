@@ -257,6 +257,12 @@ spec:
             - name: metrics
               containerPort: 9980
               protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
           resources:
             requests:
               cpu: 200m
@@ -351,13 +357,11 @@ spec:
         lab.projectbluefin.io/usb4-mesh: exo-pair
       affinity:
         podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchLabels:
-                    app: frontend
-                topologyKey: kubernetes.io/hostname
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: frontend
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: frontend
           image: ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76
@@ -368,6 +372,12 @@ spec:
               containerPort: 8980
             - name: metrics
               containerPort: 9980
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
           env:
             - name: GOMEMLIMIT
               value: 3GiB
@@ -445,6 +455,12 @@ spec:
               containerPort: 8984
             - name: metrics
               containerPort: 9980
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
           resources:
             requests:
               cpu: 100m

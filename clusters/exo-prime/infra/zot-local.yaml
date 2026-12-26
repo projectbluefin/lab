@@ -185,11 +185,12 @@ kind: Service
 metadata:
   name: registry
   namespace: local-registry
+  annotations:
+    metallb.io/loadBalancerIPs: "192.168.1.248"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
   type: LoadBalancer
-  loadBalancerIP: 192.168.1.248
   selector:
     app: registry
   ports:

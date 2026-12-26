@@ -35,6 +35,8 @@ spec:
 
   templates:
     - name: boot-test
+      nodeSelector:
+        lab.projectbluefin.io/role: compute
       activeDeadlineSeconds: 1800
       synchronization:
         semaphores:
@@ -76,8 +78,8 @@ spec:
             memory: 14Gi
             ephemeral-storage: 80Gi
         volumeMounts:
-          - name: dev
-            mountPath: /dev
+          - name: kvm
+            mountPath: /dev/kvm
           - name: work
             mountPath: /work
         source: |
@@ -156,9 +158,10 @@ spec:
           tail -n 200 serial.log > serial-tail.log
 
       volumes:
-        - name: dev
+        - name: kvm
           hostPath:
-            path: /dev
+            path: /dev/kvm
+            type: CharDevice
         - name: work
           emptyDir:
             sizeLimit: 80Gi

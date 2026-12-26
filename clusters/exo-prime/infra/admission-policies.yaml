@@ -14,6 +14,10 @@ spec:
       expression: >-
         !(has(object.metadata.labels) && 'app' in object.metadata.labels &&
           object.metadata.labels['app'] in ['argo-server', 'workflow-controller'])
+    - name: exclude-kubevirt-launchers
+      expression: >-
+        !(has(object.metadata.labels) && 'kubevirt.io' in object.metadata.labels &&
+          object.metadata.labels['kubevirt.io'] == 'virt-launcher')
   matchConstraints:
     resourceRules:
       - apiGroups: [""]
@@ -27,8 +31,12 @@ spec:
       message: "hostIPC is not allowed for build workloads."
     - expression: "!has(object.spec.nodeSelector) || !('kubernetes.io/hostname' in object.spec.nodeSelector)"
       message: "Hostname pinning is not allowed for build workloads."
-    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) || (v.hostPath.path == '/dev/fuse' && (!has(v.hostPath.type) || v.hostPath.type == 'CharDevice')))"
-      message: "hostPath is forbidden for build workloads, except /dev/fuse as CharDevice."
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) ||
+          (v.hostPath.path == '/dev/fuse' && (!has(v.hostPath.type) || v.hostPath.type == 'CharDevice')) ||
+          (v.hostPath.path == '/dev/kvm' && (!has(v.hostPath.type) || v.hostPath.type == 'CharDevice')) ||
+          (v.hostPath.path == '/run/udev' && (!has(v.hostPath.type) || v.hostPath.type == 'Directory')))
+      message: "hostPath is forbidden for build workloads, except /dev/fuse (CharDevice), /dev/kvm (CharDevice), and /run/udev (Directory)."
     - expression: >-
         !(object.metadata.namespace in ['buildbarn', 'buildgrid'] ||
           (has(object.spec.priorityClassName) && object.spec.priorityClassName == 'bst-build')) ||

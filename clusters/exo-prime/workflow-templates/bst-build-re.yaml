@@ -88,6 +88,10 @@ spec:
           hostPath:
             path: /dev/fuse
             type: CharDevice
+        - name: zot-writer-auth
+          secret:
+            secretName: zot-writer-auth
+            optional: true
         # Generic-ephemeral local-path PVC gives every pod and retry a clean,
         # dedicated 200Gi local CAS directory that is automatically reclaimed on
         # pod termination, preventing corrupted metadata from poisoning subsequent runs.
@@ -390,8 +394,13 @@ spec:
             args:
               - copy
               - --dest-tls-verify=false
+              - --dest-authfile=/etc/zot-auth/auth.json
               - oci:/root/.cache/buildstream/oci-export
               - "docker://{{=inputs.parameters.registry == '192.168.1.248:5000' ? 'registry.local-registry.svc.cluster.local:5000' : inputs.parameters.registry}}/{{inputs.parameters.tag}}:{{inputs.parameters.image-tag}}"
+            volumeMounts:
+              - name: zot-writer-auth
+                mountPath: /etc/zot-auth
+                readOnly: true
             # skopeo compresses the uncompressed export with parallel gzip; a
             # 1-CPU limit made publish compression-bound (~60s per variant).
             resources:

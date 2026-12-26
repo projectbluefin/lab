@@ -188,6 +188,8 @@ kind: StatefulSet
 metadata:
   name: storage
   namespace: buildbarn
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -306,6 +308,8 @@ kind: Service
 metadata:
   name: storage
   namespace: buildbarn
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -325,6 +329,8 @@ kind: Deployment
 metadata:
   name: frontend
   namespace: buildbarn
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -393,6 +399,8 @@ kind: Service
 metadata:
   name: frontend
   namespace: buildbarn
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/part-of: lab
 spec:

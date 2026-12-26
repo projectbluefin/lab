@@ -1,0 +1,235 @@
+variant: fcos
+version: 1.6.0
+passwd:
+  users:
+    - name: root
+      ssh_authorized_keys:
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHF4PmmWo+WfLa6oSZmIZWQl322tXuTVZBnBss2HkW5v
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICFGMv/Ug81EiDneat5BnaHjQGQkCSMr4W6LZ6Wgx+Lf
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH/5IJomvcZ9XxBdbyWw3IZmuRFmFcYs+V6Ir6wZeRZL
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPzkpPRSOzDwEUwkTxS257lewEBz8za8vMuwUWsFO1sp
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPTn9YbnzdPkWSHjfaM8cs3oTmPN5KNqQxF28qIQmoYW
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICbVgDfearDky6mZ7Y7Dr1pztHZnCuTU8j+FXv5asmlt
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFtsdL2th0I0NCOZrSrpncFQgFDkpFb2kNGqxh+X62Cs
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK1f+ORuXpcfAiox+zLLaxkGEHtqdOgYFLpxO6MPDLFb
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM/k81yjjiD6JbdqVR/di0+KpyLj1yiwMUUbEB67vjOL
+storage:
+  files:
+    - path: /etc/hostname
+      mode: 0644
+      contents:
+        inline: |
+          exo-1
+    - path: /etc/bluefin/homelab.conf
+      mode: 0644
+      contents:
+        inline: |
+          HOMELAB_ROLE=node
+          HOMELAB_CLUSTER_NAME=exo-prime
+          HOMELAB_CONTROL_PLANE=192.168.1.104:6447
+          HOMELAB_DOMAIN=home.arpa
+    - path: /etc/sysupdate.d/amdgpu.feature.d/50-lab.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/modprobe.d/strix-halo.conf
+      mode: 0644
+      contents:
+        inline: |
+          options amdgpu gttsize=49152 lockup_timeout=20000
+          options ttm pages_limit=12582912
+          options nvme_core default_ps_max_latency_us=0
+    - path: /etc/systemd/network/10-thunderbolt0.link
+      mode: 0644
+      contents:
+        inline: |
+          [Match]
+          OriginalName=thunderbolt0
+
+          [Link]
+          MTUBytes=9000
+          TCPSegmentationOffload=false
+    - path: /etc/systemd/network/10-thunderbolt0.network
+      mode: 0644
+      contents:
+        inline: |
+          [Match]
+          Name=thunderbolt0
+
+          [Link]
+          MTUBytes=9000
+          RequiredForOnline=no
+
+          [Network]
+          Address=10.99.0.2/30
+          IPv6AcceptRA=no
+          LinkLocalAddressing=no
+
+          # Peer PodCIDR route in table 40 for USB4 direct mesh
+          [Route]
+          Destination=10.244.1.0/24
+          Gateway=10.99.0.1
+          Table=40
+
+          # Ensure DNS (port 53) always resolves via main table
+          [RoutingPolicyRule]
+          DestinationPort=53
+          Table=main
+          Priority=5208
+    - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Service]
+          TasksMax=50%
+          Environment="KUBELET_EXTRA_ARGS=--node-labels=lab.projectbluefin.io/role=compute,lab.projectbluefin.io/usb4-mesh=exo-pair,lab.projectbluefin.io/gpu-class=strix-halo --system-reserved=memory=4Gi --kube-reserved=memory=2Gi --eviction-hard=memory.available<4Gi"
+    - path: /etc/systemd/system/cri-containerd-.scope.d/50-tasks-max.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Scope]
+          TasksMax=50%
+    - path: /etc/containerd/certs.d/192.168.1.248:5000/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "http://192.168.1.248:5000"
+
+          [host."http://192.168.1.248:5000"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+    - path: /etc/containerd/certs.d/192.168.1.249:5000/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "http://192.168.1.249:5000"
+
+          [host."http://192.168.1.249:5000"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+    - path: /etc/containerd/certs.d/docker.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry-1.docker.io"
+
+          [host."http://192.168.1.249:5000/v2/docker.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/ghcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://ghcr.io"
+
+          [host."http://192.168.1.249:5000/v2/ghcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/quay.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://quay.io"
+
+          [host."http://192.168.1.249:5000/v2/quay.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/registry.k8s.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry.k8s.io"
+
+          [host."http://192.168.1.249:5000/v2/registry.k8s.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/gcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://gcr.io"
+
+          [host."http://192.168.1.249:5000/v2/gcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/public.ecr.aws/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://public.ecr.aws"
+
+          [host."http://192.168.1.249:5000/v2/public.ecr.aws"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/nvcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://nvcr.io"
+
+          [host."http://192.168.1.249:5000/v2/nvcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/registry.gitlab.com/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry.gitlab.com"
+
+          [host."http://192.168.1.249:5000/v2/registry.gitlab.com"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+systemd:
+  units:
+    - name: var-mnt-data.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Lab 4TB NVMe Data Volume
+        Before=var-lib-containerd.mount containerd.service kubelet.service
+
+        [Mount]
+        What=/dev/disk/by-id/REPLACE_WITH_EXO1_4TB_BY_ID
+        Where=/var/mnt/data
+        Type=xfs
+        Options=defaults,noatime,nodiratime,logbufs=8,logbsize=256k,allocsize=64m
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: var-lib-containerd.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Bind-mount containerd storage onto 4TB NVMe
+        RequiresMountsFor=/var/mnt/data
+        After=var-mnt-data.mount
+        Before=containerd.service kubelet.service
+
+        [Mount]
+        What=/var/mnt/data/containerd
+        Where=/var/lib/containerd
+        Type=none
+        Options=bind
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: ensure-containerd-data-dir.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Ensure /var/mnt/data/containerd exists before bind mount
+        RequiresMountsFor=/var/mnt/data
+        After=var-mnt-data.mount
+        Before=var-lib-containerd.mount containerd.service
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/mkdir -p /var/mnt/data/containerd /var/lib/containerd
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: systemd-networkd.service
+      enabled: true

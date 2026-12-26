@@ -1,0 +1,26 @@
+# Gen-2 exo-prime lab infrastructure manifests.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lab-infra
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/projectbluefin/lab
+    targetRevision: main
+    path: clusters/exo-prime/infra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

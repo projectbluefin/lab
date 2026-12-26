@@ -1,0 +1,43 @@
+# KubeVirt v1.8.2 operator (bootstrap-installed on exo-prime) + CR policy.
+# ServerSideApply manages spec.configuration.cpuModel and featureGates cleanly.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kubevirt
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/kubevirt/kubevirt.git
+    targetRevision: v1.8.2
+    path: manifests/release
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kubevirt
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+---
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  configuration:
+    cpuModel: "host-passthrough"
+    developerConfiguration:
+      featureGates:
+        - HostDisk
+        - ExperimentalIgnitionSupport
+        - Sidecar

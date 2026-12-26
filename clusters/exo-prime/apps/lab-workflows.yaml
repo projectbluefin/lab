@@ -1,0 +1,26 @@
+# Gen-2 exo-prime Argo WorkflowTemplates.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lab-workflows
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/projectbluefin/lab
+    targetRevision: main
+    path: clusters/exo-prime/workflow-templates
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

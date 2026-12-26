@@ -1,0 +1,238 @@
+# Zot pull-through cache on exo-prime, exposed via MetalLB at 192.168.1.249:5000.
+# Proxies all 8 upstream registries under subpath prefixes:
+#   ghcr.io                    -> /ghcr
+#   docker.io                  -> /docker
+#   quay.io                    -> /quay
+#   registry.fedoraproject.org -> /fedora
+#   registry.k8s.io            -> /k8s
+#   cgr.dev                    -> /cgr
+#   public.ecr.aws             -> /ecr
+#   lscr.io                    -> /lscr
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-cache-config
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+data:
+  config.json: |
+    {
+      "distSpecVersion": "1.1.0",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "gc": true
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000"
+      },
+      "log": { "level": "info" },
+      "extensions": {
+        "metrics": {
+          "enable": true,
+          "prometheus": {
+            "path": "/metrics"
+          }
+        },
+        "sync": {
+          "enable": true,
+          "registries": [
+            {
+              "urls": ["https://ghcr.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [
+                { "prefix": "actions/*", "destination": "/ghcr" },
+                { "prefix": "buildbarn/*", "destination": "/ghcr" },
+                { "prefix": "frostyard/*", "destination": "/ghcr" },
+                { "prefix": "ggml-org/*", "destination": "/ghcr" },
+                { "prefix": "jrottenberg/*", "destination": "/ghcr" },
+                { "prefix": "kubestellar/**", "destination": "/ghcr" },
+                { "prefix": "oras-project/*", "destination": "/ghcr" },
+                { "prefix": "project-zot/*", "destination": "/ghcr" },
+                { "prefix": "projectbluefin/*", "destination": "/ghcr" },
+                { "prefix": "ublue-os/*", "destination": "/ghcr" }
+              ]
+            },
+            {
+              "urls": ["https://registry-1.docker.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [
+                { "prefix": "bitnami/*", "destination": "/docker" },
+                { "prefix": "curlimages/*", "destination": "/docker" },
+                { "prefix": "jrottenberg/*", "destination": "/docker" },
+                { "prefix": "library/*", "destination": "/docker" },
+                { "prefix": "linuxserver/*", "destination": "/docker" },
+                { "prefix": "rancher/*", "destination": "/docker" },
+                { "prefix": "rocm/*", "destination": "/docker" },
+                { "prefix": "vllm/*", "destination": "/docker" }
+              ]
+            },
+            {
+              "urls": ["https://quay.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [
+                { "prefix": "argoproj/*", "destination": "/quay" },
+                { "prefix": "brancz/*", "destination": "/quay" },
+                { "prefix": "buildah/*", "destination": "/quay" },
+                { "prefix": "fedora/*", "destination": "/quay" },
+                { "prefix": "fedora-ostree-desktops/*", "destination": "/quay" },
+                { "prefix": "kubestellar/*", "destination": "/quay" },
+                { "prefix": "kubevirt/*", "destination": "/quay" },
+                { "prefix": "open-cluster-management/*", "destination": "/quay" },
+                { "prefix": "podman/*", "destination": "/quay" },
+                { "prefix": "prometheus/*", "destination": "/quay" },
+                { "prefix": "skopeo/*", "destination": "/quay" }
+              ]
+            },
+            {
+              "urls": ["https://registry.fedoraproject.org"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [{ "prefix": "fedora*", "destination": "/fedora" }]
+            },
+            {
+              "urls": ["https://registry.k8s.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [
+                { "prefix": "kube-apiserver", "destination": "/k8s" },
+                { "prefix": "kube-controller-manager", "destination": "/k8s" },
+                { "prefix": "metrics-server/*", "destination": "/k8s" },
+                { "prefix": "nfd/*", "destination": "/k8s" },
+                { "prefix": "pause", "destination": "/k8s" }
+              ]
+            },
+            {
+              "urls": ["https://cgr.dev"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [{ "prefix": "chainguard/*", "destination": "/cgr" }]
+            },
+            {
+              "urls": ["https://public.ecr.aws"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [
+                { "prefix": "docker/library/*", "destination": "/ecr" }
+              ]
+            },
+            {
+              "urls": ["https://lscr.io"],
+              "onDemand": true,
+              "tlsVerify": true,
+              "maxRetries": 1,
+              "retryDelay": "2m",
+              "content": [{ "prefix": "linuxserver/*", "destination": "/lscr" }]
+            }
+          ]
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-cache-data
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1000Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot-cache
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: registry-cache
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zot-cache
+  template:
+    metadata:
+      labels:
+        app: zot-cache
+        app.kubernetes.io/part-of: lab
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-cluster-critical
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.1
+          args: ["serve", "/etc/zot/config.json"]
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/zot/config.json
+              subPath: config.json
+            - name: data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: config
+          configMap:
+            name: zot-cache-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: zot-cache-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot-cache
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.168.1.249
+  selector:
+    app: zot-cache
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+      protocol: TCP

@@ -1,0 +1,14 @@
+# Declarative MTU 9000 for Cilium on the USB4-paired compute nodes.
+apiVersion: cilium.io/v2
+kind: CiliumNodeConfig
+metadata:
+  name: usb4-exo-pair-mtu-9000
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  nodeSelector:
+    matchLabels:
+      lab.projectbluefin.io/usb4-mesh: exo-pair
+  defaults:
+    mtu: "9000"

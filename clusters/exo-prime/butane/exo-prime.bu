@@ -1,0 +1,184 @@
+variant: fcos
+version: 1.6.0
+passwd:
+  users:
+    - name: root
+      ssh_authorized_keys:
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHF4PmmWo+WfLa6oSZmIZWQl322tXuTVZBnBss2HkW5v
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICFGMv/Ug81EiDneat5BnaHjQGQkCSMr4W6LZ6Wgx+Lf
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH/5IJomvcZ9XxBdbyWw3IZmuRFmFcYs+V6Ir6wZeRZL
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPzkpPRSOzDwEUwkTxS257lewEBz8za8vMuwUWsFO1sp
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPTn9YbnzdPkWSHjfaM8cs3oTmPN5KNqQxF28qIQmoYW
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICbVgDfearDky6mZ7Y7Dr1pztHZnCuTU8j+FXv5asmlt
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFtsdL2th0I0NCOZrSrpncFQgFDkpFb2kNGqxh+X62Cs
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK1f+ORuXpcfAiox+zLLaxkGEHtqdOgYFLpxO6MPDLFb
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM/k81yjjiD6JbdqVR/di0+KpyLj1yiwMUUbEB67vjOL
+storage:
+  files:
+    - path: /etc/hostname
+      mode: 0644
+      contents:
+        inline: |
+          exo-prime
+    - path: /etc/bluefin/homelab.conf
+      mode: 0644
+      contents:
+        inline: |
+          HOMELAB_ROLE=control-plane
+          HOMELAB_CLUSTER_NAME=exo-prime
+          HOMELAB_METALLB_ADDRESSES=192.168.1.246-192.168.1.250
+          HOMELAB_DOMAIN=home.arpa
+          HOMELAB_KUBESTELLAR_FULL=yes
+          HOMELAB_MCP_READ_WRITE=yes
+          HOMELAB_CILIUM_ROUTING_MODE=native
+          HOMELAB_CILIUM_AUTO_DIRECT_NODE_ROUTES=true
+          HOMELAB_CILIUM_HOST_LEGACY_ROUTING=true
+          HOMELAB_ARGOCD_ROOT_REPO=https://github.com/projectbluefin/lab.git
+          HOMELAB_ARGOCD_ROOT_REVISION=main
+          HOMELAB_ARGOCD_ROOT_PATH=clusters/exo-prime/apps
+    - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Service]
+          TasksMax=50%
+          Environment="KUBELET_EXTRA_ARGS=--system-reserved=memory=2Gi --kube-reserved=memory=2Gi --eviction-hard=memory.available<2Gi"
+    - path: /etc/systemd/system/cri-containerd-.scope.d/50-tasks-max.conf
+      mode: 0644
+      contents:
+        inline: |
+          [Scope]
+          TasksMax=50%
+    - path: /etc/containerd/certs.d/192.168.1.248:5000/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "http://192.168.1.248:5000"
+
+          [host."http://192.168.1.248:5000"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+    - path: /etc/containerd/certs.d/192.168.1.249:5000/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "http://192.168.1.249:5000"
+
+          [host."http://192.168.1.249:5000"]
+            capabilities = ["pull", "resolve"]
+            skip_verify = true
+    - path: /etc/containerd/certs.d/docker.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry-1.docker.io"
+
+          [host."http://192.168.1.249:5000/v2/docker.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/ghcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://ghcr.io"
+
+          [host."http://192.168.1.249:5000/v2/ghcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/quay.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://quay.io"
+
+          [host."http://192.168.1.249:5000/v2/quay.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/registry.k8s.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry.k8s.io"
+
+          [host."http://192.168.1.249:5000/v2/registry.k8s.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/gcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://gcr.io"
+
+          [host."http://192.168.1.249:5000/v2/gcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/public.ecr.aws/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://public.ecr.aws"
+
+          [host."http://192.168.1.249:5000/v2/public.ecr.aws"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/nvcr.io/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://nvcr.io"
+
+          [host."http://192.168.1.249:5000/v2/nvcr.io"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/registry.gitlab.com/hosts.toml
+      mode: 0644
+      contents:
+        inline: |
+          server = "https://registry.gitlab.com"
+
+          [host."http://192.168.1.249:5000/v2/registry.gitlab.com"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /var/usrlocal/bin/backup-exo-prime-to-trunks.sh
+      mode: 0755
+      contents:
+        local: scripts/backup-exo-prime-to-trunks.sh
+systemd:
+  units:
+    - name: var-mnt-data.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Lab 4TB NVMe Data Volume
+        Before=containerd.service kubelet.service
+
+        [Mount]
+        What=/dev/disk/by-id/nvme-WD_Blue_SN5100_4TB_25459R800506
+        Where=/var/mnt/data
+        Type=xfs
+        Options=defaults,noatime,nodiratime,logbufs=8,logbsize=256k,allocsize=64m
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: backup-exo-prime.service
+      contents: |
+        [Unit]
+        Description=Snapshot exo-prime etcd and stream compressed backup to trunks
+        After=network-online.target kubelet.service
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/var/usrlocal/bin/backup-exo-prime-to-trunks.sh
+    - name: backup-exo-prime.timer
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Run exo-prime etcd backup every 6 hours
+
+        [Timer]
+        OnCalendar=*-*-* 00/6:00:00
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target

@@ -1,0 +1,199 @@
+# Writable OCI registry on exo-prime, exposed via MetalLB at 192.168.1.248:5000.
+# Anonymous read, authenticated create/update/delete (zot-writer), authenticated
+# metrics (zot-metrics). Credentials live in local-registry/zot-auth (never git).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-local-config
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+data:
+  config.json: |
+    {
+      "distSpecVersion": "1.1.0",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "gc": true,
+        "gcDelay": "1h",
+        "gcInterval": "24h",
+        "retention": {
+          "dryRun": false,
+          "delay": "24h",
+          "policies": [
+            {
+              "repositories": ["dakota", "dakota-nvidia"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              "keepTags": [
+                {
+                  "patterns": ["^testing$"]
+                },
+                {
+                  "patterns": ["^candidate-([0-9a-f]{40}|[0-9a-f]{64})$"],
+                  "mostRecentlyPushedCount": 10
+                },
+                {
+                  "patterns": ["^([0-9a-f]{40}|[0-9a-f]{64})$"],
+                  "mostRecentlyPushedCount": 10
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "http": {
+        "address": "0.0.0.0",
+        "port": "5000",
+        "realm": "zot",
+        "auth": {
+          "failDelay": 5,
+          "htpasswd": {
+            "path": "/etc/zot/auth/htpasswd"
+          }
+        },
+        "accessControl": {
+          "metrics": {
+            "users": ["zot-metrics"]
+          },
+          "repositories": {
+            "**": {
+              "policies": [
+                {
+                  "users": ["zot-writer"],
+                  "actions": [
+                    "read",
+                    "create",
+                    "update",
+                    "delete",
+                    "detectManifestCollision"
+                  ]
+                }
+              ],
+              "defaultPolicy": ["read"],
+              "anonymousPolicy": ["read"]
+            }
+          }
+        }
+      },
+      "log": { "level": "info" },
+      "extensions": {
+        "metrics": {
+          "enable": true,
+          "prometheus": {
+            "path": "/metrics"
+          }
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-local-data
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    lab.projectbluefin.io/backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path-retain
+  resources:
+    requests:
+      storage: 1500Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: registry-local
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+        app.kubernetes.io/part-of: lab
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-cluster-critical
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      containers:
+        - name: zot
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.1
+          args: ["serve", "/etc/zot/config.json"]
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/zot/config.json
+              subPath: config.json
+            - name: data
+              mountPath: /var/lib/registry
+            - name: auth
+              mountPath: /etc/zot/auth
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: zot-local-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: zot-local-data
+        - name: auth
+          secret:
+            secretName: zot-auth
+            optional: false
+            items:
+              - key: htpasswd
+                path: htpasswd
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.168.1.248
+  selector:
+    app: registry
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+      protocol: TCP

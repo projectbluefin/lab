@@ -1,0 +1,740 @@
+# BuildGrid control plane + workers on exo-prime.
+# - database (PostgreSQL, 20Gi local-path-retain, password auth via Secret buildgrid-db-auth)
+# - controller + bots pinned to lab.projectbluefin.io/role=control-plane
+# - cas (2 replicas) + worker DaemonSet strictly on lab.projectbluefin.io/usb4-mesh=exo-pair
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: database
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: buildgrid-database
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: database
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  serviceName: database
+  replicas: 1
+  selector:
+    matchLabels:
+      app: buildgrid-database
+  template:
+    metadata:
+      labels:
+        app: buildgrid-database
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: workflow-controller
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      containers:
+        - name: postgres
+          image: 192.168.1.248:5000/buildgrid/buildgrid-postgres@sha256:d72af919b13b6628a0b55e2cb5462f168306da4ab3598e1440bfc01bd8438809
+          env:
+            - name: POSTGRES_USER
+              value: bgd
+            - name: POSTGRES_DB
+              value: bgd
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: buildgrid-db-auth
+                  key: password
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, bgd, -d, bgd]
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path-retain
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-controller-only
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  podSelector:
+    matchLabels:
+      app: buildgrid-database
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              buildgrid-scheduler-client: "true"
+      ports:
+        - port: 5432
+          protocol: TCP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildgrid-config
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+data:
+  controller.yml.tmpl: |
+    server:
+      - !channel
+        address: "[::]:50051"
+        insecure-mode: true
+
+    description: >
+      Lab BuildGrid controller: Execution and Operations; CAS and AC in Buildbarn.
+
+    grpc-server-options:
+      grpc.max_connection_age_ms: 300000
+
+    authorization:
+      method: none
+
+    monitoring:
+      enabled: false
+
+    connections:
+      - !sql-connection &sql
+        connection-string: postgresql://bgd:__POSTGRES_PASSWORD__@database.buildgrid.svc.cluster.local:5432/bgd
+        pool-size: 40
+        pool-timeout: 30
+        max-overflow: 30
+
+    storages:
+      - !remote-storage &buildbarn
+        url: http://frontend.buildbarn.svc.cluster.local:8980
+        instance-name: ''
+      - !with-cache-storage &cas-storage
+        cache: !lru-storage
+          size: 512M
+        fallback: *buildbarn
+
+    caches:
+      - !remote-action-cache &buildbarn-ac
+        url: http://frontend.buildbarn.svc.cluster.local:8980
+        instance-name: ''
+      - !lru-action-cache &recent-ac
+        storage: *cas-storage
+        max-cached-refs: 4096
+        cache-failed-actions: no
+      - !with-cache-action-cache &build-cache
+        cache: *recent-ac
+        fallback: *buildbarn-ac
+        cache-failed-actions: no
+
+    schedulers:
+      - !sql-scheduler &state-database
+        sql: *sql
+        storage: *cas-storage
+        action-cache: *build-cache
+        max-execution-timeout: 43200
+        poll-interval: 0.5
+        assigners:
+          - !priority-age-assigner
+            count: 4
+            interval: 1.0
+            bot-assignment-strategy: !assign-by-capacity
+              sampling: !sampling-config
+                sample-size: 8
+                max-attempts: 3
+                weights: !sampling-weights
+                  priority: -10.0
+                  locality: 5.0
+                  capacity: 1.0
+        pruner-job-max-age:
+          days: 7
+        property-set: !dynamic-property-set
+          match-property-keys:
+            - OSFamily
+            - ISA
+          wildcard-property-keys:
+            - unixUID
+            - unixGID
+            - network
+            - remoteApisSocketPath
+            - chrootRootDigest
+            - capability
+
+    instances:
+      - name: ''
+        description: The unnamed lab instance.
+        services:
+          - !execution
+            scheduler: *state-database
+            endpoints:
+              - execution
+              - operations
+
+    thread-pool-size: 6000
+    maximum-concurrent-rpcs: 6000
+
+  bots.yml.tmpl: |
+    server:
+      - !channel
+        address: "[::]:50051"
+        insecure-mode: true
+
+    description: >
+      Lab BuildGrid bots interface: Remote Workers API only.
+
+    grpc-server-options:
+      grpc.max_connection_age_ms: 300000
+
+    authorization:
+      method: none
+
+    monitoring:
+      enabled: false
+
+    connections:
+      - !sql-connection &sql
+        connection-string: postgresql://bgd:__POSTGRES_PASSWORD__@database.buildgrid.svc.cluster.local:5432/bgd
+        pool-size: 10
+        pool-timeout: 30
+        max-overflow: 10
+
+    storages:
+      - !remote-storage &buildbarn
+        url: http://frontend.buildbarn.svc.cluster.local:8980
+        instance-name: ''
+      - !with-cache-storage &cas-storage
+        cache: !lru-storage
+          size: 512M
+        fallback: *buildbarn
+
+    caches:
+      - !remote-action-cache &buildbarn-ac
+        url: http://frontend.buildbarn.svc.cluster.local:8980
+        instance-name: ''
+      - !lru-action-cache &recent-ac
+        storage: *cas-storage
+        max-cached-refs: 4096
+        cache-failed-actions: no
+      - !with-cache-action-cache &build-cache
+        cache: *recent-ac
+        fallback: *buildbarn-ac
+        cache-failed-actions: no
+
+    schedulers:
+      - !sql-scheduler &state-database
+        sql: *sql
+        storage: *cas-storage
+        action-cache: *build-cache
+        max-execution-timeout: 43200
+        poll-interval: 0.5
+        assigners:
+          - !priority-age-assigner
+            count: 4
+            interval: 1.0
+            bot-assignment-strategy: !assign-by-capacity
+              sampling: !sampling-config
+                sample-size: 8
+                max-attempts: 3
+                weights: !sampling-weights
+                  priority: -10.0
+                  locality: 5.0
+                  capacity: 1.0
+        pruner-job-max-age:
+          days: 7
+        property-set: !dynamic-property-set
+          match-property-keys:
+            - OSFamily
+            - ISA
+          wildcard-property-keys:
+            - unixUID
+            - unixGID
+            - network
+            - remoteApisSocketPath
+            - chrootRootDigest
+            - capability
+
+    instances:
+      - name: ''
+        description: The unnamed lab instance.
+        services:
+          - !bots
+            scheduler: *state-database
+
+    thread-pool-size: 100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller
+  namespace: buildgrid
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: buildgrid-controller
+  template:
+    metadata:
+      labels:
+        app: buildgrid-controller
+        buildgrid-scheduler-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: workflow-controller
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      initContainers:
+        - name: render-config
+          image: cgr.dev/chainguard/wolfi-base@sha256:02dab76bd852a70556b5b2002195c8a5fdab77d323c433bf6642aab080489795
+          command:
+            - sh
+            - -c
+            - sed "s|__POSTGRES_PASSWORD__|${POSTGRES_PASSWORD}|g" /etc/buildgrid-tmpl/controller.yml.tmpl > /etc/buildgrid/controller.yml
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: buildgrid-db-auth
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          volumeMounts:
+            - name: config-tmpl
+              mountPath: /etc/buildgrid-tmpl
+              readOnly: true
+            - name: config-rendered
+              mountPath: /etc/buildgrid
+      containers:
+        - name: bgd
+          image: 192.168.1.248:5000/buildgrid/buildgrid@sha256:9e34bf3745545686a52b368b62ed27fbfcde3522eaa6e2fd4c360e6f38e9f8db
+          command: [bgd, server, start, -v, /etc/buildgrid/controller.yml]
+          ports:
+            - name: grpc
+              containerPort: 50051
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "8"
+              memory: 8Gi
+              ephemeral-storage: 2Gi
+          volumeMounts:
+            - name: config-rendered
+              mountPath: /etc/buildgrid
+              readOnly: true
+      volumes:
+        - name: config-tmpl
+          configMap:
+            name: buildgrid-config
+        - name: config-rendered
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: controller
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: buildgrid-controller
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bots
+  namespace: buildgrid
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: buildgrid-bots
+  template:
+    metadata:
+      labels:
+        app: buildgrid-bots
+        buildgrid-scheduler-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: workflow-controller
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      initContainers:
+        - name: render-config
+          image: cgr.dev/chainguard/wolfi-base@sha256:02dab76bd852a70556b5b2002195c8a5fdab77d323c433bf6642aab080489795
+          command:
+            - sh
+            - -c
+            - sed "s|__POSTGRES_PASSWORD__|${POSTGRES_PASSWORD}|g" /etc/buildgrid-tmpl/bots.yml.tmpl > /etc/buildgrid/bots.yml
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: buildgrid-db-auth
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          volumeMounts:
+            - name: config-tmpl
+              mountPath: /etc/buildgrid-tmpl
+              readOnly: true
+            - name: config-rendered
+              mountPath: /etc/buildgrid
+      containers:
+        - name: bgd
+          image: 192.168.1.248:5000/buildgrid/buildgrid@sha256:9e34bf3745545686a52b368b62ed27fbfcde3522eaa6e2fd4c360e6f38e9f8db
+          command: [bgd, server, start, -v, /etc/buildgrid/bots.yml]
+          ports:
+            - name: grpc
+              containerPort: 50051
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 2Gi
+          volumeMounts:
+            - name: config-rendered
+              mountPath: /etc/buildgrid
+              readOnly: true
+      volumes:
+        - name: config-tmpl
+          configMap:
+            name: buildgrid-config
+        - name: config-rendered
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bots
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: buildgrid-bots
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildgrid-cas-config
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+data:
+  cas.yml: |
+    server:
+      - !channel
+        address: "[::]:50051"
+        insecure-mode: true
+
+    grpc-server-options:
+      grpc.max_connection_age_ms: 300000
+
+    description: >
+      Lab BuildGrid CAS front: GetTree-capable CAS/ByteStream over Buildbarn.
+
+    authorization:
+      method: none
+
+    monitoring:
+      enabled: false
+
+    storages:
+      - !remote-storage &buildbarn
+        url: http://frontend.buildbarn.svc.cluster.local:8980
+        instance-name: ''
+      - !with-cache-storage &cas-storage
+        cache: !lru-storage
+          size: 2048M
+        fallback: *buildbarn
+
+    instances:
+      - name: ''
+        description: The unnamed lab instance.
+        services:
+          - !cas
+            storage: *cas-storage
+            tree-cache-size: 4096
+            tree-cache-ttl-minutes: 60
+          - !bytestream
+            storage: *cas-storage
+
+    thread-pool-size: 200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cas
+  namespace: buildgrid
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: buildgrid-cas
+  template:
+    metadata:
+      labels:
+        app: buildgrid-cas
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: workflow-controller
+      nodeSelector:
+        lab.projectbluefin.io/usb4-mesh: exo-pair
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: buildgrid-cas
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: bgd
+          image: 192.168.1.248:5000/buildgrid/buildgrid@sha256:9e34bf3745545686a52b368b62ed27fbfcde3522eaa6e2fd4c360e6f38e9f8db
+          command: [bgd, server, start, -v, /etc/buildgrid/cas.yml]
+          env:
+            - name: MALLOC_MMAP_THRESHOLD_
+              value: "1048576"
+          ports:
+            - name: grpc
+              containerPort: 50051
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "8"
+              memory: 8Gi
+              ephemeral-storage: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildgrid
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: buildgrid-cas-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cas
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: buildgrid-cas
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: worker
+  namespace: buildgrid
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    matchLabels:
+      app: buildgrid-worker
+  template:
+    metadata:
+      labels:
+        app: buildgrid-worker
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: workflow-controller
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        lab.projectbluefin.io/usb4-mesh: exo-pair
+      containers:
+        - name: worker
+          image: 192.168.1.248:5000/buildgrid/buildbox@sha256:2f16b34913d1e26f31a79cef99c0079e9404d6fc165be452e8a8171cf84e42d9
+          command: [bash, -c]
+          args:
+            - |
+              set -euo pipefail
+              mkdir -p /var/lib/buildbox/casd /run/casd
+              buildbox-casd \
+                --bind=unix:/run/casd/casd.sock \
+                --cas-remote="${CAS_URL}" \
+                --ac-remote="${BUILDBARN_URL}" \
+                --exec-remote="${BUILDGRID_URL}" \
+                --quota-high="${CASD_QUOTA}" \
+                --log-level=warning \
+                /var/lib/buildbox/casd &
+              CASD_PID=$!
+              for _ in $(seq 1 60); do
+                [[ -S /run/casd/casd.sock ]] && break
+                kill -0 "${CASD_PID}"
+                sleep 1
+              done
+              [[ -S /run/casd/casd.sock ]]
+              buildbox-worker \
+                --bots-remote="${BOTS_URL}" \
+                --cas-remote=unix:/run/casd/casd.sock \
+                --buildbox-run=/usr/local/bin/buildbox-run-bubblewrap \
+                --concurrent-jobs="${CONCURRENT_JOBS}" \
+                --request-timeout=60 \
+                --cas-request-timeout=600 \
+                --graceful-shutdown-timeout=100 \
+                --platform OSFamily=linux \
+                --platform ISA=x86-64 \
+                --log-level=info \
+                "${NODE_NAME}" &
+              WORKER_PID=$!
+              trap 'kill -TERM "${WORKER_PID}" "${CASD_PID}" 2>/dev/null || true' TERM INT
+              wait -n "${CASD_PID}" "${WORKER_PID}"
+              exit 1
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: BOTS_URL
+              value: http://bots.buildgrid.svc.cluster.local:50051
+            - name: BUILDGRID_URL
+              value: http://controller.buildgrid.svc.cluster.local:50051
+            - name: CAS_URL
+              value: http://cas.buildgrid.svc.cluster.local:50051
+            - name: BUILDBARN_URL
+              value: http://frontend.buildbarn.svc.cluster.local:8980
+            - name: CONCURRENT_JOBS
+              value: "32"
+            - name: CASD_QUOTA
+              value: 150G
+          readinessProbe:
+            exec:
+              command: [sh, -c, "test -S /run/casd/casd.sock && pidof buildbox-worker >/dev/null"]
+            periodSeconds: 10
+          securityContext:
+            privileged: true
+            seLinuxOptions:
+              type: spc_t
+            seccompProfile:
+              type: Unconfined
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+              ephemeral-storage: 1Gi
+            limits:
+              memory: 56Gi
+              ephemeral-storage: 20Gi
+          volumeMounts:
+            - name: casd-cache
+              mountPath: /var/lib/buildbox
+            - name: fuse
+              mountPath: /dev/fuse
+      volumes:
+        - name: fuse
+          hostPath:
+            path: /dev/fuse
+            type: CharDevice
+        - name: casd-cache
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                storageClassName: local-path
+                resources:
+                  requests:
+                    storage: 200Gi

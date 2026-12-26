@@ -1,0 +1,479 @@
+# Buildbarn CAS/AC storage shards, frontend, and remote-asset service for exo-prime.
+# Storage shards (2x480Gi CAS + 4Gi AC) and frontend (2 replicas) are strictly
+# constrained to the USB4-paired compute nodes (lab.projectbluefin.io/usb4-mesh=exo-pair).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildbarn-config
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+data:
+  common.libsonnet: |
+    {
+      blobstore: {
+        contentAddressableStorage: {
+          sharding: {
+            shards: {
+              "0": {
+                backend: { grpc: { client: { address: 'storage-0.storage.buildbarn.svc.cluster.local:8981' } } },
+                weight: 1,
+              },
+              "1": {
+                backend: { grpc: { client: { address: 'storage-1.storage.buildbarn.svc.cluster.local:8981' } } },
+                weight: 1,
+              },
+            },
+          },
+        },
+        actionCache: {
+          actionResultExpiring: {
+            backend: {
+              sharding: {
+                shards: {
+                  "0": {
+                    backend: { grpc: { client: { address: 'storage-0.storage.buildbarn.svc.cluster.local:8981' } } },
+                    weight: 1,
+                  },
+                  "1": {
+                    backend: { grpc: { client: { address: 'storage-1.storage.buildbarn.svc.cluster.local:8981' } } },
+                    weight: 1,
+                  },
+                },
+              },
+            },
+            minimumValidity: '604800s',
+            maximumValidityJitter: '86400s',
+            minimumTimestamp: '1970-01-01T00:00:00Z',
+          },
+        },
+      },
+      maximumMessageSizeBytes: 64 * 1024 * 1024,
+      global: {
+        diagnosticsHttpServer: {
+          httpServers: [{
+            listenAddresses: [':9980'],
+            authenticationPolicy: { allow: {} },
+          }],
+          enablePrometheus: true,
+          enablePprof: true,
+        },
+      },
+    }
+
+  storage.jsonnet: |
+    local common = import 'common.libsonnet';
+
+    {
+      grpcServers: [{
+        listenAddresses: [':8981'],
+        authenticationPolicy: { allow: {} },
+      }],
+      maximumMessageSizeBytes: common.maximumMessageSizeBytes,
+      global: common.global,
+      contentAddressableStorage: {
+        backend: {
+          'local': {
+            keyLocationMapOnBlockDevice: {
+              file: { path: '/storage-cas/key_location_map', sizeBytes: 512 * 1024 * 1024 },
+            },
+            keyLocationMapMaximumGetAttempts: 16,
+            keyLocationMapMaximumPutAttempts: 64,
+            oldBlocks: 8,
+            currentBlocks: 24,
+            newBlocks: 3,
+            blocksOnBlockDevice: {
+              source: { file: { path: '/storage-cas/blocks', sizeBytes: 420 * 1024 * 1024 * 1024 } },
+              spareBlocks: 3,
+            },
+            persistent: {
+              stateDirectoryPath: '/storage-cas/persistent_state',
+              minimumEpochInterval: '60s',
+            },
+          },
+        },
+        getAuthorizer: { allow: {} },
+        putAuthorizer: { allow: {} },
+        findMissingAuthorizer: { allow: {} },
+      },
+      actionCache: {
+        backend: {
+          'local': {
+            keyLocationMapOnBlockDevice: {
+              file: { path: '/storage-ac/key_location_map', sizeBytes: 64 * 1024 * 1024 },
+            },
+            keyLocationMapMaximumGetAttempts: 16,
+            keyLocationMapMaximumPutAttempts: 64,
+            oldBlocks: 8,
+            currentBlocks: 24,
+            newBlocks: 1,
+            blocksOnBlockDevice: {
+              source: { file: { path: '/storage-ac/blocks', sizeBytes: 3 * 1024 * 1024 * 1024 } },
+              spareBlocks: 3,
+            },
+            persistent: {
+              stateDirectoryPath: '/storage-ac/persistent_state',
+              minimumEpochInterval: '300s',
+            },
+          },
+        },
+        getAuthorizer: { allow: {} },
+        putAuthorizer: { allow: {} },
+      },
+    }
+
+  frontend.jsonnet: |
+    local common = import 'common.libsonnet';
+
+    {
+      grpcServers: [{
+        listenAddresses: [':8980'],
+        authenticationPolicy: { allow: {} },
+      }],
+      maximumMessageSizeBytes: common.maximumMessageSizeBytes,
+      global: common.global,
+      contentAddressableStorage: {
+        backend: common.blobstore.contentAddressableStorage,
+        getAuthorizer: { allow: {} },
+        putAuthorizer: { allow: {} },
+        findMissingAuthorizer: { allow: {} },
+      },
+      actionCache: {
+        backend: common.blobstore.actionCache,
+        getAuthorizer: { allow: {} },
+        putAuthorizer: { allow: {} },
+      },
+      executeAuthorizer: { allow: {} },
+    }
+
+  remote-asset.jsonnet: |
+    local common = import 'common.libsonnet';
+
+    {
+      contentAddressableStorage: {
+        grpc: {
+          address: 'frontend.buildbarn.svc.cluster.local:8980',
+        },
+      },
+      assetCache: {
+        actionCache: {
+          grpc: {
+            address: 'frontend.buildbarn.svc.cluster.local:8980',
+          },
+        },
+      },
+      fetcher: {
+        'error': { code: 5, message: 'Asset not in the lab index' },
+      },
+      grpcServers: [{
+        listenAddresses: [':8984'],
+        authenticationPolicy: { allow: {} },
+      }],
+      global: common.global,
+      allowUpdatesForInstances: [''],
+      maximumMessageSizeBytes: 64 * 1024 * 1024,
+      fetchAuthorizer: { allow: {} },
+      pushAuthorizer: { allow: {} },
+    }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: storage
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: OrderedReady
+  replicas: 2
+  revisionHistoryLimit: 10
+  serviceName: storage
+  selector:
+    matchLabels:
+      app: storage
+  template:
+    metadata:
+      labels:
+        app: storage
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9980"
+    spec:
+      terminationGracePeriodSeconds: 300
+      automountServiceAccountToken: false
+      nodeSelector:
+        lab.projectbluefin.io/usb4-mesh: exo-pair
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: storage
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: volume-init
+          image: cgr.dev/chainguard/wolfi-base@sha256:02dab76bd852a70556b5b2002195c8a5fdab77d323c433bf6642aab080489795
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - mkdir -m 0700 -p /storage-cas/persistent_state /storage-ac/persistent_state
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 256Mi
+          volumeMounts:
+            - mountPath: /storage-cas
+              name: cas
+            - mountPath: /storage-ac
+              name: ac
+      containers:
+        - name: storage
+          image: 192.168.1.248:5000/buildbarn/bb-storage@sha256:38e1e79ca5f86a4249bec774d135e569aaf28cec47b841eca82de2fd0966072d # 10acc76-pread
+          imagePullPolicy: IfNotPresent
+          args:
+            - /config/storage.jsonnet
+          ports:
+            - name: grpc
+              containerPort: 8981
+              protocol: TCP
+            - name: metrics
+              containerPort: 9980
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "2"
+              memory: 8Gi
+              ephemeral-storage: 2Gi
+          volumeMounts:
+            - mountPath: /config/
+              name: configs
+              readOnly: true
+            - mountPath: /storage-cas
+              name: cas
+            - mountPath: /storage-ac
+              name: ac
+      volumes:
+        - name: configs
+          configMap:
+            name: buildbarn-config
+            items:
+              - key: common.libsonnet
+                path: common.libsonnet
+              - key: storage.jsonnet
+                path: storage.jsonnet
+  volumeClaimTemplates:
+    - metadata:
+        name: cas
+      spec:
+        storageClassName: local-path
+        volumeMode: Filesystem
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 480Gi
+    - metadata:
+        name: ac
+      spec:
+        storageClassName: local-path
+        volumeMode: Filesystem
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  clusterIP: None
+  selector:
+    app: storage
+  ports:
+    - name: grpc
+      port: 8981
+      protocol: TCP
+    - name: metrics
+      port: 9980
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9980"
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        lab.projectbluefin.io/usb4-mesh: exo-pair
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: frontend
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: frontend
+          image: ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76
+          args:
+            - /config/frontend.jsonnet
+          ports:
+            - name: grpc
+              containerPort: 8980
+            - name: metrics
+              containerPort: 9980
+          env:
+            - name: GOMEMLIMIT
+              value: 3GiB
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 4Gi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - mountPath: /config/
+              name: configs
+              readOnly: true
+      volumes:
+        - name: configs
+          configMap:
+            name: buildbarn-config
+            items:
+              - key: common.libsonnet
+                path: common.libsonnet
+              - key: frontend.jsonnet
+                path: frontend.jsonnet
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: grpc
+      port: 8980
+    - name: metrics
+      port: 9980
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bb-remote-asset
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bb-remote-asset
+  template:
+    metadata:
+      labels:
+        app: bb-remote-asset
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9980"
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      containers:
+        - name: bb-remote-asset
+          image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e
+          args:
+            - /config/remote-asset.jsonnet
+          ports:
+            - name: grpc
+              containerPort: 8984
+            - name: metrics
+              containerPort: 9980
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - mountPath: /config/
+              name: configs
+              readOnly: true
+      volumes:
+        - name: configs
+          configMap:
+            name: buildbarn-config
+            items:
+              - key: common.libsonnet
+                path: common.libsonnet
+              - key: remote-asset.jsonnet
+                path: remote-asset.jsonnet
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bb-remote-asset
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  selector:
+    app: bb-remote-asset
+  ports:
+    - name: grpc
+      port: 8984
+      targetPort: 8984
+    - name: metrics
+      port: 9980
+      targetPort: 9980

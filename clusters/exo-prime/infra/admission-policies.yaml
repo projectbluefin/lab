@@ -9,6 +9,11 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   failurePolicy: Fail
+  matchConditions:
+    - name: exclude-argo-controllers
+      expression: >-
+        !(has(object.metadata.labels) && 'app' in object.metadata.labels &&
+          object.metadata.labels['app'] in ['argo-server', 'workflow-controller'])
   matchConstraints:
     resourceRules:
       - apiGroups: [""]
@@ -24,8 +29,13 @@ spec:
       message: "Hostname pinning is not allowed for build workloads."
     - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) || (v.hostPath.path == '/dev/fuse' && (!has(v.hostPath.type) || v.hostPath.type == 'CharDevice')))"
       message: "hostPath is forbidden for build workloads, except /dev/fuse as CharDevice."
-    - expression: "object.spec.containers.all(c, c.name == 'wait' || (has(c.resources) && has(c.resources.requests) && ('ephemeral-storage' in c.resources.requests) && has(c.resources.limits) && ('ephemeral-storage' in c.resources.limits)))"
-      message: "Containers must declare ephemeral-storage requests and limits."
+    - expression: >-
+        !(object.metadata.namespace in ['buildbarn', 'buildgrid'] ||
+          (has(object.spec.priorityClassName) && object.spec.priorityClassName == 'bst-build')) ||
+        object.spec.containers.all(c, c.name == 'wait' ||
+          (has(c.resources) && has(c.resources.requests) && ('ephemeral-storage' in c.resources.requests) &&
+           has(c.resources.limits) && ('ephemeral-storage' in c.resources.limits)))
+      message: "Build/storage containers must declare ephemeral-storage requests and limits."
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

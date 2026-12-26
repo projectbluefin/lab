@@ -9,7 +9,7 @@ metadata:
       Candidate tags are immutable commit-derived names. Promotion verifies the
       pulled-back manifest digest, updates :testing by digest, and attaches OCI
       promotion evidence. zot-writer-auth is optional until Zot auth activation.
-    bluefin.io/zot-writer-auth-secret-type: kubernetes.io/dockerconfigjson
+    bluefin.io/zot-writer-auth-secret-type: Opaque
     bluefin.io/promotion-evidence-artifact-type: application/vnd.projectbluefin.lab.promotion-evidence.v1+json
   labels:
     app.kubernetes.io/component: image-promotion
@@ -66,8 +66,6 @@ spec:
           emptyDir: {}
         - name: work
           emptyDir: {}
-      nodeSelector:
-        lab.projectbluefin.io/role: control-plane
       script:
         image: ghcr.io/oras-project/oras:v1.2.3@sha256:63266a046d1cf5ebebb1461733ed7548148f122e0d422096e177cfa70b521cb1
         command: ["/bin/sh"]
@@ -165,7 +163,7 @@ spec:
             secretName: zot-writer-auth
             optional: true
             items:
-              - key: .dockerconfigjson
+              - key: auth.json
                 path: config.json
         - name: work
           emptyDir: {}

@@ -15,11 +15,10 @@ metadata:
 spec:
   templates:
   - name: run-container-tests
-    # Run container QA suites on the control-plane host. Results use an
-    # ephemeral emptyDir inside the workflow pod (no Gen-1 ghost-data hostPath).
+    # Run container QA suites on compute nodes. Results use an ephemeral
+    # emptyDir inside the workflow pod (no Gen-1 ghost-data hostPath).
     nodeSelector:
-      node-role.kubernetes.io/control-plane: "true"
-      lab.projectbluefin.io/role: control-plane
+      lab.projectbluefin.io/role: compute
     activeDeadlineSeconds: 3600
     # Cross-workflow backpressure: this template is referenced by every
     # container-only QA pipeline, so a template-level semaphore caps total

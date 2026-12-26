@@ -495,7 +495,7 @@ spec:
       containers:
       - name: contribute
         image: &review_image 192.168.1.248:5000/lab-contribute@sha256:30f5a7de16abde578864172ff5a58a911b4e013a1b6f13730c54188874feb96f
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         command: ["/usr/local/bin/hive-review-runtime", "worker"]
         securityContext: &unprivileged
           allowPrivilegeEscalation: false
@@ -540,7 +540,7 @@ spec:
             memory: 16Gi
       - name: relay
         image: *review_image
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         command: ["/usr/local/bin/hive-review-runtime", "relay"]
         securityContext: *unprivileged
         env:
@@ -584,7 +584,7 @@ spec:
             memory: 2Gi
       - name: reviewer
         image: *review_image
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         command: ["/usr/local/bin/hive-review-runtime", "reviewer"]
         securityContext: *unprivileged
         env:
@@ -649,7 +649,7 @@ spec:
       initContainers:
       - name: seed-home
         image: *review_image
-        imagePullPolicy: Always
+        imagePullPolicy: IfNotPresent
         securityContext: *unprivileged
         command:
         - bash

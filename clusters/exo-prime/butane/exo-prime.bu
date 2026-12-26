@@ -79,6 +79,62 @@ storage:
         inline: |
           [Feature]
           Enabled=true
+    - path: /etc/modules-load.d/thunderbolt-net.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          thunderbolt_net
+    - path: /etc/systemd/network/10-thunderbolt.link
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Match]
+          Driver=thunderbolt-net
+
+          [Link]
+          MTUBytes=9000
+          TCPSegmentationOffload=false
+    - path: /etc/systemd/network/10-thunderbolt0.network
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Match]
+          Name=thunderbolt0
+
+          [Link]
+          MTUBytes=9000
+          RequiredForOnline=no
+
+          [Network]
+          Address=10.99.0.5/30
+          IPv6AcceptRA=no
+          LinkLocalAddressing=no
+
+          # Peer PodCIDR route in table 40 for USB4 direct mesh
+          [Route]
+          Destination=10.244.1.0/24
+          Gateway=10.99.0.6
+          Table=40
+
+          # Ensure DNS (port 53) always resolves via main table
+          [RoutingPolicyRule]
+          DestinationPort=53
+          Table=main
+          Priority=5208
+
+          [RoutingPolicyRule]
+          SourcePort=53
+          Table=main
+          Priority=5208
+
+          # Route peer PodCIDR via table 40 over USB4
+          [RoutingPolicyRule]
+          To=10.244.1.0/24
+          Table=40
+          Priority=5209
     - path: /etc/sysctl.d/90-kubelet.conf
       mode: 0644
       overwrite: true
@@ -248,3 +304,5 @@ systemd:
 
         [Install]
         WantedBy=timers.target
+    - name: systemd-networkd.service
+      enabled: true

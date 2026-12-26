@@ -67,13 +67,19 @@ storage:
           vm.overcommit_memory = 1
           kernel.panic = 10
           kernel.panic_on_oops = 1
-    - path: /etc/systemd/network/10-thunderbolt0.link
+    - path: /etc/modules-load.d/thunderbolt-net.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          thunderbolt_net
+    - path: /etc/systemd/network/10-thunderbolt.link
       mode: 0644
       overwrite: true
       contents:
         inline: |
           [Match]
-          OriginalName=thunderbolt0
+          Driver=thunderbolt-net
 
           [Link]
           MTUBytes=9000
@@ -236,6 +242,22 @@ systemd:
       enabled: true
     - name: bluefin-sysext-fetch.service
       enabled: true
+    - name: nvme-no-apst.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Disable NVMe APST and PCIe ASPM L1/L1.2 on T-FORCE data NVMe
+        DefaultDependencies=no
+        After=systemd-udevd.service
+        Before=var-mnt-data.mount local-fs.target
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/bash -c "echo 0 > /sys/module/nvme_core/parameters/default_ps_max_latency_us; for c in /sys/class/nvme/nvme*; do if grep -qi T-FORCE $c/model 2>/dev/null; then [ -w $c/device/link/l1_aspm ] && echo 0 > $c/device/link/l1_aspm; [ -w $c/device/link/l1_2_aspm ] && echo 0 > $c/device/link/l1_2_aspm; echo 1 > $c/reset_controller; fi; done; udevadm trigger --action=add /dev/nvme* && udevadm settle"
+
+        [Install]
+        WantedBy=local-fs.target
     - name: var-mnt-data.mount
       enabled: true
       contents: |
@@ -244,7 +266,7 @@ systemd:
         Before=ensure-containerd-data-dir.service var-lib-containerd.mount containerd.service kubelet.service
 
         [Mount]
-        What=/dev/disk/by-id/REPLACE_WITH_EXO1_4TB_BY_ID
+        What=/dev/disk/by-id/nvme-T-FORCE_TM8FFE004T_TPBF2503060040700621
         Where=/var/mnt/data
         Type=xfs
         Options=defaults,noatime,nodiratime,logbufs=8,logbsize=256k,allocsize=64m

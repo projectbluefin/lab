@@ -67,17 +67,24 @@ storage:
           vm.overcommit_memory = 1
           kernel.panic = 10
           kernel.panic_on_oops = 1
-    - path: /etc/systemd/network/10-thunderbolt0.link
+    - path: /etc/modules-load.d/thunderbolt-net.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          thunderbolt_net
+    - path: /etc/systemd/network/10-thunderbolt.link
       mode: 0644
       overwrite: true
       contents:
         inline: |
           [Match]
-          OriginalName=thunderbolt0
+          Driver=thunderbolt-net
 
           [Link]
           MTUBytes=9000
           TCPSegmentationOffload=false
+    # shortcut: split by PCI Path= once exo-1 adds the second USB4 link
     - path: /etc/systemd/network/10-thunderbolt0.network
       mode: 0644
       overwrite: true
@@ -91,14 +98,14 @@ storage:
           RequiredForOnline=no
 
           [Network]
-          Address=10.99.0.1/30
+          Address=10.99.0.6/30
           IPv6AcceptRA=no
           LinkLocalAddressing=no
 
           # Peer PodCIDR route in table 40 for USB4 direct mesh
           [Route]
-          Destination=10.244.2.0/24
-          Gateway=10.99.0.2
+          Destination=10.244.0.0/24
+          Gateway=10.99.0.5
           Table=40
 
           # Ensure DNS (port 53) always resolves via main table
@@ -114,7 +121,7 @@ storage:
 
           # Route peer PodCIDR via table 40 over USB4
           [RoutingPolicyRule]
-          To=10.244.2.0/24
+          To=10.244.0.0/24
           Table=40
           Priority=5209
     - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
@@ -236,6 +243,22 @@ systemd:
       enabled: true
     - name: bluefin-sysext-fetch.service
       enabled: true
+    - name: nvme-no-apst.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Disable NVMe APST and PCIe ASPM L1/L1.2 on T-FORCE data NVMe
+        DefaultDependencies=no
+        After=systemd-udevd.service
+        Before=var-mnt-data.mount local-fs.target
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/bash -c "echo 0 > /sys/module/nvme_core/parameters/default_ps_max_latency_us; for c in /sys/class/nvme/nvme*; do if grep -qi T-FORCE $c/model 2>/dev/null; then [ -w $c/device/link/l1_aspm ] && echo 0 > $c/device/link/l1_aspm; [ -w $c/device/link/l1_2_aspm ] && echo 0 > $c/device/link/l1_2_aspm; echo 1 > $c/reset_controller; fi; done; udevadm trigger --action=add /dev/nvme* && udevadm settle"
+
+        [Install]
+        WantedBy=local-fs.target
     - name: var-mnt-data.mount
       enabled: true
       contents: |

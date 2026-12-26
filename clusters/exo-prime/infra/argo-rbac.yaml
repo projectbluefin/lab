@@ -54,7 +54,12 @@ rules:
     resources: [namespaces]
     verbs: [get, list]
   - apiGroups: [subresources.kubevirt.io]
-    resources: ["virtualmachines/*", "virtualmachineinstances/*"]
+    resources:
+      - virtualmachines/start
+      - virtualmachines/stop
+      - virtualmachines/restart
+      - virtualmachineinstances/console
+      - virtualmachineinstances/portforward
     verbs: [get, update, create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

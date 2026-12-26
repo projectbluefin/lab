@@ -1,5 +1,5 @@
 variant: fcos
-version: 1.6.0
+version: 1.7.0
 passwd:
   users:
     - name: root
@@ -17,11 +17,19 @@ storage:
   files:
     - path: /etc/hostname
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           exo-prime
-    - path: /etc/bluefin/homelab.conf
+    - path: /etc/tmpfiles.d/50-bluefin-homelab.conf
       mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          C /etc/bluefin/homelab.conf - - - - /etc/bluefin/homelab.conf.template
+    - path: /etc/bluefin/homelab.conf.template
+      mode: 0600
+      overwrite: true
       contents:
         inline: |
           HOMELAB_ROLE=control-plane
@@ -36,8 +44,52 @@ storage:
           HOMELAB_ARGOCD_ROOT_REPO=https://github.com/projectbluefin/lab.git
           HOMELAB_ARGOCD_ROOT_REVISION=main
           HOMELAB_ARGOCD_ROOT_PATH=clusters/exo-prime/apps
+    - path: /etc/sysupdate.d/kubeadm.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/sysupdate.d/homelab.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/sysupdate.d/argo-workflows.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/sysupdate.d/kubestellar.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/sysupdate.d/mcp.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
+    - path: /etc/sysctl.d/90-kubelet.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          vm.overcommit_memory = 1
+          kernel.panic = 10
+          kernel.panic_on_oops = 1
     - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           [Service]
@@ -45,106 +97,120 @@ storage:
           Environment="KUBELET_EXTRA_ARGS=--system-reserved=memory=2Gi --kube-reserved=memory=2Gi --eviction-hard=memory.available<2Gi"
     - path: /etc/systemd/system/cri-containerd-.scope.d/50-tasks-max.conf
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           [Scope]
           TasksMax=50%
     - path: /etc/containerd/certs.d/192.168.1.248:5000/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "http://192.168.1.248:5000"
 
           [host."http://192.168.1.248:5000"]
-            capabilities = ["pull", "resolve"]
-            skip_verify = true
+            capabilities = ["pull", "resolve", "push"]
     - path: /etc/containerd/certs.d/192.168.1.249:5000/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "http://192.168.1.249:5000"
 
           [host."http://192.168.1.249:5000"]
             capabilities = ["pull", "resolve"]
-            skip_verify = true
-    - path: /etc/containerd/certs.d/docker.io/hosts.toml
-      mode: 0644
-      contents:
-        inline: |
-          server = "https://registry-1.docker.io"
-
-          [host."http://192.168.1.249:5000/v2/docker.io"]
-            capabilities = ["pull", "resolve"]
-            override_path = true
     - path: /etc/containerd/certs.d/ghcr.io/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "https://ghcr.io"
 
-          [host."http://192.168.1.249:5000/v2/ghcr.io"]
+          [host."http://192.168.1.249:5000/v2/ghcr"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/docker.io/hosts.toml
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          server = "https://registry-1.docker.io"
+
+          [host."http://192.168.1.249:5000/v2/docker"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/quay.io/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "https://quay.io"
 
-          [host."http://192.168.1.249:5000/v2/quay.io"]
+          [host."http://192.168.1.249:5000/v2/quay"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+    - path: /etc/containerd/certs.d/registry.fedoraproject.org/hosts.toml
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          server = "https://registry.fedoraproject.org"
+
+          [host."http://192.168.1.249:5000/v2/fedora"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/registry.k8s.io/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "https://registry.k8s.io"
 
-          [host."http://192.168.1.249:5000/v2/registry.k8s.io"]
+          [host."http://192.168.1.249:5000/v2/k8s"]
             capabilities = ["pull", "resolve"]
             override_path = true
-    - path: /etc/containerd/certs.d/gcr.io/hosts.toml
+    - path: /etc/containerd/certs.d/cgr.dev/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
-          server = "https://gcr.io"
+          server = "https://cgr.dev"
 
-          [host."http://192.168.1.249:5000/v2/gcr.io"]
+          [host."http://192.168.1.249:5000/v2/cgr"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/public.ecr.aws/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
           server = "https://public.ecr.aws"
 
-          [host."http://192.168.1.249:5000/v2/public.ecr.aws"]
+          [host."http://192.168.1.249:5000/v2/ecr"]
             capabilities = ["pull", "resolve"]
             override_path = true
-    - path: /etc/containerd/certs.d/nvcr.io/hosts.toml
+    - path: /etc/containerd/certs.d/lscr.io/hosts.toml
       mode: 0644
+      overwrite: true
       contents:
         inline: |
-          server = "https://nvcr.io"
+          server = "https://lscr.io"
 
-          [host."http://192.168.1.249:5000/v2/nvcr.io"]
-            capabilities = ["pull", "resolve"]
-            override_path = true
-    - path: /etc/containerd/certs.d/registry.gitlab.com/hosts.toml
-      mode: 0644
-      contents:
-        inline: |
-          server = "https://registry.gitlab.com"
-
-          [host."http://192.168.1.249:5000/v2/registry.gitlab.com"]
+          [host."http://192.168.1.249:5000/v2/lscr"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /var/usrlocal/bin/backup-exo-prime-to-trunks.sh
       mode: 0755
+      overwrite: true
       contents:
         local: scripts/backup-exo-prime-to-trunks.sh
 systemd:
   units:
+    - name: sshd.service
+      enabled: true
+    - name: bluefin-sysext-fetch.service
+      enabled: true
     - name: var-mnt-data.mount
       enabled: true
       contents: |

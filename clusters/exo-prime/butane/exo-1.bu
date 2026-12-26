@@ -273,9 +273,10 @@ systemd:
       contents: |
         [Unit]
         Description=Ensure /var/mnt/data/{containerd,local-path} exist before bind mount
+        DefaultDependencies=no
         RequiresMountsFor=/var/mnt/data
         After=var-mnt-data.mount
-        Before=var-lib-containerd.mount containerd.service
+        Before=var-lib-containerd.mount local-fs.target
 
         [Service]
         Type=oneshot

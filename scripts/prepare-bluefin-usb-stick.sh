@@ -13,6 +13,7 @@ PASSPHRASE_FILE=""
 KEY_MODE="auto"   # auto | tpm2 | null-key
 KEYRING=""
 ALLOW_INSECURE_BOOT=0
+CROSS_HOST=0
 SET_BOOTNEXT=0
 DRY_RUN=0
 SELF_TEST=0
@@ -32,6 +33,7 @@ Options:
   --tpm2                        Seal credentials with TPM2 (default if /dev/tpmrm0 exists)
   --null-key                    Explicitly opt in to null-key credential sealing
   --allow-insecure-boot         Seal bluefin.install-allow-insecure-boot=1 for unattended non-SB hosts
+  --cross-host                  Allow --target-os-disk by-id path that does not exist on this host
   --set-bootnext                Set UEFI BootNext via efibootmgr to the USB entry
   --dry-run                     Validate inputs and print planned actions only
   --self-test                   Run internal safety-gate and config generation tests
@@ -94,6 +96,10 @@ validate_target_os_disk() {
   if [[ -n "${MOCK_OS_DISK_REAL:-}" ]]; then
     usb_real="${MOCK_USB_DISK_REAL:-$usb}"
     os_real="${MOCK_OS_DISK_REAL}"
+  elif [[ "$CROSS_HOST" -eq 1 && ! -b "$os_disk" ]]; then
+    [[ "$os_disk" == /dev/disk/by-id/* ]] || die "--cross-host requires --target-os-disk under /dev/disk/by-id/"
+    [[ "$os_disk" != *usb-* ]] || die "refusing: --target-os-disk ('$os_disk') looks like a USB device"
+    return 0
   else
     [[ -b "$os_disk" ]] || die "--target-os-disk '$os_disk' is not a valid block device"
     usb_real="$(readlink -f "$usb")"
@@ -109,6 +115,9 @@ default bluefin-server-installer_*@homelab-node
 timeout 5
 editor no
 EOF
+  if [[ "$ALLOW_INSECURE_BOOT" -eq 1 ]]; then
+    echo "secure-boot-enroll off"
+  fi
 }
 
 render_sysinstall_dropin() {
@@ -219,10 +228,15 @@ run_self_test() {
   [[ "$(TPM_DEVICE_PATH=/nonexistent/tpmrm0 resolve_key_mode null-key)" == "null-key" ]] || die "self-test failed: --null-key rejected"
   log "PASS: allows explicit --null-key"
 
-  # 7. Verify loader.conf rendering
+  # 7. Verify loader.conf rendering (with and without secure-boot-enroll off)
   local loader_out
-  loader_out="$(render_loader_conf)"
+  loader_out="$(ALLOW_INSECURE_BOOT=0 render_loader_conf)"
   grep -q '^default bluefin-server-installer_\*@homelab-node$' <<<"$loader_out" || die "self-test failed: bad loader.conf"
+  if grep -q '^secure-boot-enroll off$' <<<"$loader_out"; then
+    die "self-test failed: secure-boot-enroll off set without --allow-insecure-boot"
+  fi
+  loader_out="$(ALLOW_INSECURE_BOOT=1 render_loader_conf)"
+  grep -q '^secure-boot-enroll off$' <<<"$loader_out" || die "self-test failed: missing secure-boot-enroll off"
   log "PASS: generated loader.conf matches contract"
 
   # 8. Verify sysinstall drop-in rendering preserves homelab args
@@ -242,6 +256,14 @@ run_self_test() {
   [[ "$boot_num" == "2001" ]] || die "self-test failed: expected BootNext 2001, got '${boot_num}'"
   log "PASS: parse_usb_boot_num yields 2001"
 
+  # 10. Verify --cross-host accepts non-USB by-id and rejects USB by-id
+  CROSS_HOST=1 validate_target_os_disk /dev/sdb /dev/disk/by-id/nvme-mock
+  log "PASS: --cross-host accepts non-USB by-id"
+  if bash -c "CROSS_HOST=1; $(declare -f die validate_target_os_disk); validate_target_os_disk /dev/sdb /dev/disk/by-id/usb-mock" 2>/dev/null; then
+    die "self-test failed: --cross-host accepted USB by-id"
+  fi
+  log "PASS: --cross-host refuses USB by-id"
+
   log "all self-tests passed"
 }
 
@@ -257,6 +279,7 @@ while [[ $# -gt 0 ]]; do
     --tpm2) KEY_MODE="tpm2"; shift ;;
     --null-key) KEY_MODE="null-key"; shift ;;
     --allow-insecure-boot) ALLOW_INSECURE_BOOT=1; shift ;;
+    --cross-host) CROSS_HOST=1; shift ;;
     --set-bootnext) SET_BOOTNEXT=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --self-test) SELF_TEST=1; shift ;;

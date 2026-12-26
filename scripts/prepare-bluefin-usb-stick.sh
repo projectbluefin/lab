@@ -10,6 +10,7 @@ USB_DEV=""
 TARGET_OS_DISK=""
 BUTANE_FILE=""
 PASSPHRASE_FILE=""
+SSH_AUTHORIZED_KEYS_FILE=""
 KEY_MODE="auto"   # auto | tpm2 | null-key
 KEYRING=""
 ALLOW_INSECURE_BOOT=0
@@ -30,6 +31,7 @@ Options:
   --target-os-disk <by-id>      Target OS NVMe disk (/dev/disk/by-id/...)
   --butane <file.bu>            Butane config to install as homelab-node.bu
   --passphrase-file <file>      Cluster passphrase file to seal with systemd-creds
+  --ssh-authorized-keys <file>  Root SSH authorized_keys file (seals ssh.authorized_keys.root + ssh.listen=2222)
   --tpm2                        Seal credentials with TPM2 (default if /dev/tpmrm0 exists)
   --null-key                    Explicitly opt in to null-key credential sealing
   --allow-insecure-boot         Seal bluefin.install-allow-insecure-boot=1 for unattended non-SB hosts
@@ -132,7 +134,24 @@ EOF
 }
 
 parse_usb_boot_num() {
-  awk '$1 ~ /^Boot[0-9A-Fa-f]{4}\*?$/ && tolower($0) ~ /(usb|bluefin)/ {sub(/^Boot/,"",$1); sub(/\*$/,"",$1); print $1; exit}'
+  awk '
+    $1 ~ /^Boot[0-9A-Fa-f]{4}\*?$/ {
+      num = $1
+      sub(/^Boot/, "", num)
+      sub(/\*$/, "", num)
+      low = tolower($0)
+      if (low ~ /(usbwwid\(|usb\()/ && concrete == "") {
+        concrete = num
+      }
+      if (low ~ /(usb|bluefin)/ && fallback == "") {
+        fallback = num
+      }
+    }
+    END {
+      if (concrete != "") print concrete
+      else if (fallback != "") print fallback
+    }
+  '
 }
 
 seal_credential() {
@@ -250,11 +269,13 @@ run_self_test() {
   grep -Fq -- '--confirm=no /dev/disk/by-id/nvme-Micron_2450_MTFDKBA1T0TFK_214632E64A2A' <<<"$dropin_out" || die "self-test failed: bad sysinstall drop-in"
   log "PASS: generated sysinstall drop-in preserves installer + homelab args"
 
-  # 9. Verify efibootmgr BootNext parsing strips 'Boot' prefix and '*'
+  # 9. Verify efibootmgr BootNext parsing prefers concrete UsbWwid/USB() over generic stub
   local boot_num
   boot_num="$(printf 'Boot0001* Fedora\tHD(...)\nBoot2001* EFI USB Device\tRC\n' | parse_usb_boot_num)"
   [[ "$boot_num" == "2001" ]] || die "self-test failed: expected BootNext 2001, got '${boot_num}'"
-  log "PASS: parse_usb_boot_num yields 2001"
+  boot_num="$(printf 'Boot2001* EFI USB Device\tRC\nBoot0000* EFI USB Device (USB DISK)\tPciRoot(0x0)/Pci(0x14,0x0)/USB(2,0)/UsbWwid(24a9,205a,0,7605873)\n' | parse_usb_boot_num)"
+  [[ "$boot_num" == "0000" ]] || die "self-test failed: expected concrete USB entry 0000, got '${boot_num}'"
+  log "PASS: parse_usb_boot_num prefers concrete USB entry over generic stub"
 
   # 10. Verify --cross-host accepts non-USB by-id and rejects USB by-id
   CROSS_HOST=1 validate_target_os_disk /dev/sdb /dev/disk/by-id/nvme-mock
@@ -276,6 +297,7 @@ while [[ $# -gt 0 ]]; do
     --target-os-disk) TARGET_OS_DISK="$2"; shift 2 ;;
     --butane) BUTANE_FILE="$2"; shift 2 ;;
     --passphrase-file) PASSPHRASE_FILE="$2"; shift 2 ;;
+    --ssh-authorized-keys) SSH_AUTHORIZED_KEYS_FILE="$2"; shift 2 ;;
     --tpm2) KEY_MODE="tpm2"; shift ;;
     --null-key) KEY_MODE="null-key"; shift ;;
     --allow-insecure-boot) ALLOW_INSECURE_BOOT=1; shift ;;
@@ -299,6 +321,9 @@ fi
 [[ -f "$BUTANE_FILE" ]] || die "--butane file not found: $BUTANE_FILE"
 [[ -n "$PASSPHRASE_FILE" ]] || die "--passphrase-file is required"
 [[ -f "$PASSPHRASE_FILE" ]] || die "--passphrase-file not found: $PASSPHRASE_FILE"
+if [[ -n "$SSH_AUTHORIZED_KEYS_FILE" && ! -f "$SSH_AUTHORIZED_KEYS_FILE" ]]; then
+  die "--ssh-authorized-keys file not found: $SSH_AUTHORIZED_KEYS_FILE"
+fi
 if [[ -n "$IMAGE" && -n "$RELEASE" ]]; then
   die "specify only one of --image or --release"
 fi
@@ -384,6 +409,20 @@ if [[ "$ALLOW_INSECURE_BOOT" -eq 1 ]]; then
     "bluefin.install-allow-insecure-boot" \
     "$INSECURE_SRC" \
     "${MOUNT_DIR}/loader/credentials/bluefin.install-allow-insecure-boot.cred"
+fi
+
+if [[ -n "$SSH_AUTHORIZED_KEYS_FILE" ]]; then
+  seal_credential "$RESOLVED_KEY_MODE" \
+    "ssh.authorized_keys.root" \
+    "$SSH_AUTHORIZED_KEYS_FILE" \
+    "${MOUNT_DIR}/loader/credentials/ssh.authorized_keys.root.cred"
+
+  SSH_LISTEN_SRC="${TMPDIR}/ssh-listen"
+  printf '2222' > "$SSH_LISTEN_SRC"
+  seal_credential "$RESOLVED_KEY_MODE" \
+    "ssh.listen" \
+    "$SSH_LISTEN_SRC" \
+    "${MOUNT_DIR}/loader/credentials/ssh.listen.cred"
 fi
 
 sync

@@ -291,20 +291,37 @@ systemd:
 
         [Install]
         WantedBy=local-fs.target
+    - name: 'var-lib-local\x2dpath\x2dprovisioner.mount'
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Bind-mount local-path-provisioner storage onto 4TB NVMe
+        RequiresMountsFor=/var/mnt/data
+        After=var-mnt-data.mount ensure-containerd-data-dir.service
+        Before=kubelet.service
+
+        [Mount]
+        What=/var/mnt/data/local-path
+        Where=/var/lib/local-path-provisioner
+        Type=none
+        Options=bind
+
+        [Install]
+        WantedBy=local-fs.target
     - name: ensure-containerd-data-dir.service
       enabled: true
       contents: |
         [Unit]
-        Description=Ensure /var/mnt/data/{containerd,local-path} exist before bind mount
+        Description=Ensure /var/mnt/data/{containerd,local-path} exist before bind mounts
         DefaultDependencies=no
         RequiresMountsFor=/var/mnt/data
         After=var-mnt-data.mount
-        Before=var-lib-containerd.mount local-fs.target
+        Before=var-lib-containerd.mount var-lib-local\x2dpath\x2dprovisioner.mount local-fs.target
 
         [Service]
         Type=oneshot
         RemainAfterExit=yes
-        ExecStart=/usr/bin/mkdir -p /var/mnt/data/containerd /var/mnt/data/local-path /var/lib/containerd
+        ExecStart=/usr/bin/mkdir -p /var/mnt/data/containerd /var/mnt/data/local-path /var/lib/containerd /var/lib/local-path-provisioner
 
         [Install]
         WantedBy=local-fs.target

@@ -272,13 +272,47 @@ systemd:
       contents: |
         [Unit]
         Description=Lab 4TB NVMe Data Volume
-        Before=containerd.service kubelet.service
+        Before=ensure-local-path-data-dir.service var-lib-local\x2dpath\x2dprovisioner.mount containerd.service kubelet.service
 
         [Mount]
         What=/dev/disk/by-id/nvme-WD_Blue_SN5100_4TB_25459R800506
         Where=/var/mnt/data
         Type=xfs
         Options=defaults,noatime,nodiratime,logbufs=8,logbsize=256k,allocsize=64m
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: 'var-lib-local\x2dpath\x2dprovisioner.mount'
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Bind-mount local-path-provisioner storage onto 4TB NVMe
+        RequiresMountsFor=/var/mnt/data
+        After=var-mnt-data.mount ensure-local-path-data-dir.service
+        Before=kubelet.service
+
+        [Mount]
+        What=/var/mnt/data/local-path
+        Where=/var/lib/local-path-provisioner
+        Type=none
+        Options=bind
+
+        [Install]
+        WantedBy=local-fs.target
+    - name: ensure-local-path-data-dir.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Ensure /var/mnt/data/local-path exists before bind mount
+        DefaultDependencies=no
+        RequiresMountsFor=/var/mnt/data
+        After=var-mnt-data.mount
+        Before=var-lib-local\x2dpath\x2dprovisioner.mount local-fs.target
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/mkdir -p /var/mnt/data/local-path /var/lib/local-path-provisioner
 
         [Install]
         WantedBy=local-fs.target

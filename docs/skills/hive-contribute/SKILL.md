@@ -14,7 +14,7 @@ Source of truth:
 [`tests/unit/test_contribute_*.py`](../../../tests/unit/).
 
 Gen-2 runs `llm-d-exo-0` (`exo-0`, NodePort `30800`) and `llm-d-exo-1`
-(`exo-1`, NodePort `30801`) using `192.168.1.248:5000/llama.cpp:server-vulkan-b13032`.
+(`exo-1`, NodePort `30801`) using `ghcr.io/ggml-org/llama.cpp:server-vulkan@sha256:7b9d34b28eec989a7495b07d865b5268d55087c781453a221d6e818a9b2f9773` (`b13728`).
 *(Note: [`contribute.just`](contribute.just) currently still references legacy
 `ghost` names and awaits a code + test update to `exo-1`.)*
 

@@ -278,6 +278,28 @@ Cluster-specific traps that cost real time:
   `via <cni0 gateway> dev eth0`, because interface selection happens on the
   host — so the in-pod check "confirms" USB4 while proving nothing.
 
+## Gen-2 `exo-prime` (`projectbluefin/server` + kubeadm + Cilium) traps
+
+- **Do not taint `exo-prime` with `node-role.kubernetes.io/control-plane:NoSchedule`.**
+  Most platform pods (`argocd`, `buildgrid`, `zot`, `cdi`, `cert-manager`, `envoy`,
+  `flightctl`, `kubestellar-console`, `mcp`) lack control-plane tolerations. Pin
+  compute/VM/QA templates with `nodeSelector: lab.projectbluefin.io/role: compute`
+  and enforce placement with `ValidatingAdmissionPolicy`.
+- **Two-node hard `podAntiAffinity` requires `maxSurge: 0, maxUnavailable: 1`.**
+  With 2 replicas on 2 compute nodes (`buildbarn/frontend`, `buildgrid/cas`),
+  Kubernetes' default `RollingUpdate` (`maxSurge: 1`) deadlocks trying to schedule
+  a 3rd surge pod.
+- **Explicit `subresources.kubevirt.io` names in RBAC.** Wildcard
+  `"virtualmachines/*"` does not authorize `virtualmachines/start`; list
+  `virtualmachines/start`, `stop`, `restart`, `virtualmachineinstances/console`,
+  and `portforward` explicitly.
+- **Load `uinput` on compute nodes for nested Wayland QA.** `projectbluefin/server`
+  builds `CONFIG_INPUT_UINPUT=m` without autoloading it, so `dogtail`/uinput key
+  combos fail with `Errno 19: No such device` until `/etc/modules-load.d/uinput.conf`
+  loads `uinput`.
+- **MetalLB VIPs:** use `metadata.annotations["metallb.io/loadBalancerIPs"]` instead
+  of deprecated `spec.loadBalancerIP`.
+
 ## Key references
 
 - Cluster topology: `/AGENTS.md`

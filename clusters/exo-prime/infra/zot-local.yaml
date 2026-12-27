@@ -142,6 +142,8 @@ kind: Deployment
 metadata:
   name: registry
   namespace: local-registry
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     app.kubernetes.io/component: registry-local
@@ -155,7 +157,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "3"
+        lab.projectbluefin.io/config-version: "4"
       labels:
         app: registry
         app.kubernetes.io/part-of: lab
@@ -166,7 +168,7 @@ spec:
         lab.projectbluefin.io/role: control-plane
       containers:
         - name: zot
-          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.1
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24@sha256:9988964dc3f76fed99ad9097d096724d2ebce996643de27fc3915c83491b5a91
           args: ["serve", "/etc/zot/config.json"]
           ports:
             - containerPort: 5000
@@ -224,4 +226,5 @@ spec:
     - name: http
       port: 5000
       targetPort: 5000
+      nodePort: 30674
       protocol: TCP

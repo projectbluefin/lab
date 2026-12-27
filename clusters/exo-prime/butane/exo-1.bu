@@ -178,6 +178,9 @@ storage:
         inline: |
           server = "http://192.168.1.248:5000"
 
+          [host."http://10.99.0.5:30674"]
+            capabilities = ["pull", "resolve", "push"]
+
           [host."http://192.168.1.248:5000"]
             capabilities = ["pull", "resolve", "push"]
     - path: /etc/containerd/certs.d/192.168.1.249:5000/hosts.toml
@@ -199,6 +202,10 @@ storage:
           [host."http://10.99.0.5:30434/v2/ghcr"]
             capabilities = ["pull", "resolve"]
             override_path = true
+
+          [host."http://192.168.1.249:5000/v2/ghcr"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
     - path: /etc/containerd/certs.d/docker.io/hosts.toml
       mode: 0644
       overwrite: true
@@ -207,6 +214,10 @@ storage:
           server = "https://registry-1.docker.io"
 
           [host."http://10.99.0.5:30434/v2/docker"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+
+          [host."http://192.168.1.249:5000/v2/docker"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/quay.io/hosts.toml
@@ -219,6 +230,10 @@ storage:
           [host."http://10.99.0.5:30434/v2/quay"]
             capabilities = ["pull", "resolve"]
             override_path = true
+
+          [host."http://192.168.1.249:5000/v2/quay"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
     - path: /etc/containerd/certs.d/registry.fedoraproject.org/hosts.toml
       mode: 0644
       overwrite: true
@@ -227,6 +242,10 @@ storage:
           server = "https://registry.fedoraproject.org"
 
           [host."http://10.99.0.5:30434/v2/fedora"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+
+          [host."http://192.168.1.249:5000/v2/fedora"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/registry.k8s.io/hosts.toml
@@ -239,6 +258,10 @@ storage:
           [host."http://10.99.0.5:30434/v2/k8s"]
             capabilities = ["pull", "resolve"]
             override_path = true
+
+          [host."http://192.168.1.249:5000/v2/k8s"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
     - path: /etc/containerd/certs.d/cgr.dev/hosts.toml
       mode: 0644
       overwrite: true
@@ -247,6 +270,10 @@ storage:
           server = "https://cgr.dev"
 
           [host."http://10.99.0.5:30434/v2/cgr"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+
+          [host."http://192.168.1.249:5000/v2/cgr"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/containerd/certs.d/public.ecr.aws/hosts.toml
@@ -259,6 +286,10 @@ storage:
           [host."http://10.99.0.5:30434/v2/ecr"]
             capabilities = ["pull", "resolve"]
             override_path = true
+
+          [host."http://192.168.1.249:5000/v2/ecr"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
     - path: /etc/containerd/certs.d/lscr.io/hosts.toml
       mode: 0644
       overwrite: true
@@ -267,6 +298,10 @@ storage:
           server = "https://lscr.io"
 
           [host."http://10.99.0.5:30434/v2/lscr"]
+            capabilities = ["pull", "resolve"]
+            override_path = true
+
+          [host."http://192.168.1.249:5000/v2/lscr"]
             capabilities = ["pull", "resolve"]
             override_path = true
     - path: /etc/systemd/system/systemd-sysupdate.service.d/50-exo-cache.conf
@@ -378,6 +413,20 @@ systemd:
 
         [Install]
         WantedBy=local-fs.target
+    - name: node-performance-tuning.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Set ACPI platform_profile and CPU EPP to performance at boot
+        After=multi-user.target
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/bash -c "set -euo pipefail; [ -w /sys/firmware/acpi/platform_profile ] && echo performance > /sys/firmware/acpi/platform_profile || true; for epp in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do [ -w \"$epp\" ] && echo performance > \"$epp\" || true; done"
+
+        [Install]
+        WantedBy=multi-user.target
     - name: systemd-networkd.service
       enabled: true
     - name: sleep.target

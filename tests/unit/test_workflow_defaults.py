@@ -72,7 +72,11 @@ def test_controller_and_bots_share_one_scheduler():
     bots = _load_buildgrid_yaml(data["bots.yml.tmpl"])
     for key in ("storages", "caches"):
         assert controller[key] == bots[key]
-    strip = lambda schedulers: [{k: v for k, v in s.items() if k != "sql"} for s in schedulers]
+    assert "assigners" in controller["schedulers"][0]
+    assert "assigners" not in bots["schedulers"][0]
+    strip = lambda schedulers: [
+        {k: v for k, v in s.items() if k not in {"sql", "assigners"}} for s in schedulers
+    ]
     assert strip(controller["schedulers"]) == strip(bots["schedulers"])
     assert controller["connections"][0]["connection-string"] == bots["connections"][0]["connection-string"]
 

@@ -50,67 +50,21 @@ loop devices or persistent state.
 
 | Host | Role | IP | Notes |
 |---|---|---|---|
-| ghost | k3s control-plane + KubeVirt compute | `<ghost-ip>` | Runs VM workloads and Argo control-plane services |
-| exo-0 | k3s worker | `<exo-0-ip>` | Build and workflow pods |
-| Argo UI | external entrypoint | `http://<ghost-ip>:32746` | Host-local service also exposed on port 2746 |
-| ArgoCD | GitOps controller | `https://<ghost-ip>` | Reconciles this repo into the cluster |
+| `exo-prime` | Control-plane (kubeadm + Cilium) | `192.168.1.104` | Zot registries, OS update cache, Argo/ArgoCD control-plane, BuildGrid controller/bots/DB |
+| `exo-0` | Compute worker (USB4 mesh `exo-pair`) | `192.168.1.103` | BuildGrid worker, Buildbarn storage/frontend, KubeVirt workloads, llm-d, QA pods |
+| `exo-1` | Compute worker (USB4 mesh `exo-pair`) | `192.168.1.102` | BuildGrid worker, Buildbarn storage/frontend, KubeVirt workloads, llm-d, QA pods |
+| Argo UI | external entrypoint | `https://argo.home.arpa` | Exposed via Envoy Gateway (`192.168.1.246`) |
+| ArgoCD | GitOps controller | reconciles `projectbluefin/lab` | Manages `clusters/exo-prime/` |
 
-Container QA runs on the control-plane graphical seat on ghost. Other workflow
-pods may land on exo-0 according to template constraints.
+Compute, BuildStream, VM, and QA pods require `lab.projectbluefin.io/role: compute`
+(and USB4-bound services require `lab.projectbluefin.io/usb4-mesh: exo-pair`).
 
 ## Local-path storage paths and stale PV cleanup
 
-`manifests/local-path-config.yaml` is the source of truth for the bundled Rancher
-Local Path Provisioner. The current node-local data mounts are:
-
-| Node | Provisioner path |
-|---|---|
-| `ghost` | `/var/mnt/ghost-data/local-path` |
-| `exo-0` | `/var/mnt/exo0-data/local-path` |
-
-These names identify different physical mounts. Never apply `ghost`'s path to
-`exo-0`, and do not add `DEFAULT_PATH_FOR_NON_LISTED_NODES`: an unconfigured
-node must fail closed rather than provision PVCs on its root disk. Local-path
-stores the selected path in each PV's `spec.local.path`; changing the ConfigMap
-does not migrate or rewrite existing PVs.
-
-In the August 2026 helper-pod incident, a privileged hostPath probe found
-`/var/mnt/ghost-data` was a real directory on `ghost`, but a dangling symlink on
-`exo-0` pointing to `/var/mnt/exo0-data/ghost-data`; the valid exo-0 storage
-directory was `/var/mnt/exo0-data/local-path`. That mismatch is why kubelet
-reported `mkdir ... file exists` before the teardown container could start.
-
-### Helper-pod delete loop
-
-When `helper-pod-delete-pvc-*` pods churn in `CreateContainerError` with
-`failed to mkdir "/var/mnt/ghost-data/local-path/": mkdir /var/mnt/ghost-data:
-file exists`, inspect the helper pod's node, its hostPath, and the PV's stored
-path:
-
-```bash
-kubectl -n kube-system describe pod <helper-pod>
-kubectl -n kube-system get cm local-path-config -o yaml
-kubectl get pv <pv-name> -o yaml
-kubectl get pvc -A | grep -i terminating
-```
-
-Do not SSH to a node. To inspect the host path, run a short-lived privileged
-diagnostic pod with `/var/mnt` mounted read-only and pinned to the affected
-node. A dangling symlink or other non-directory at the parent mount produces
-the same kubelet `mkdir ... file exists` error.
-
-After the node map is corrected in Git and reconciled, clean up only PVs that
-are all of the following:
-
-1. `Released`, with `reclaimPolicy: Delete`;
-2. storing the incorrect node path and pinned to the affected node;
-3. no longer referenced by any PVC or active workload; and
-4. verified to contain no data that must be retained.
-
-Delete the explicitly identified stale PVs, then remove any remaining helper
-pods for those PVs. Never mass-delete `Bound` PVs or PVCs merely to stop the
-churn. Confirm that new helper pods are absent and that newly provisioned
-PV paths match the node map.
+Each node mounts its dedicated 4 TB NVMe volume at `/var/mnt/data` and
+bind-mounts `/var/mnt/data/local-path` to `/var/lib/local-path-provisioner`
+(configured via Butane under `clusters/exo-prime/butane/`). `local-path-retain`
+is defined in `clusters/exo-prime/infra/storage-classes.yaml`.
 
 ### Orphaned directories under the local-path base
 
@@ -122,7 +76,7 @@ or open before deleting through a node debug pod:
 ```bash
 kubectl get pv -o jsonpath='{range .items[*]}{.spec.local.path}{"\n"}{end}' | sort > pv-paths
 # on the node (chroot /host): list the base, then check each orphan
-ls -d /var/mnt/exo0-data/local-path/* | sort > dirs
+ls -d /var/mnt/data/local-path/* | sort > dirs
 comm -23 dirs pv-paths
 grep -l <uid> /proc/[0-9]*/mountinfo; ls -l /proc/[0-9]*/fd | grep <uid>
 ```
@@ -134,8 +88,9 @@ file descriptor.
 
 | Area | Source of truth | Reconciler |
 |---|---|---|
-| WorkflowTemplates | `argo/workflow-templates/*.yaml` | ArgoCD application `testing-lab` |
-| Cluster infra and CronWorkflows | `manifests/*.yaml` | ArgoCD application `testing-lab-infra` |
+| ArgoCD Applications | `clusters/exo-prime/apps/*.yaml` | ArgoCD application `homelab-root` |
+| Cluster infra and CronWorkflows | `clusters/exo-prime/infra/*.yaml` | ArgoCD application `lab-infra` |
+| WorkflowTemplates | `clusters/exo-prime/workflow-templates/*.yaml` | ArgoCD application `lab-workflows` |
 | Operator entrypoints | `Justfile` | Local operator |
 
 The repo is intentionally GitOps-first: cluster state should converge from git, not from manual template applies or node SSH.
@@ -144,7 +99,7 @@ The repo is intentionally GitOps-first: cluster state should converge from git, 
 
 - Use `just` entrypoints when they exist, then `argo`/`kubectl`; MCP tools are
   optional and never required.
-- Do not SSH from a workstation into `ghost` or `exo-0` for inspection, recovery, or file transfer.
+- Do not SSH from a workstation into `exo-prime`, `exo-0`, or `exo-1` for inspection, recovery, or file transfer.
 - In-workflow access to explicit test VMs remains valid because it originates
   inside the cluster and is part of the test harness, not node administration.
 - Host storage migration, node bootstrap, and host-service recovery are private

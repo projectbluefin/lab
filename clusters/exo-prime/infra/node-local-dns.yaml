@@ -30,6 +30,8 @@ kind: ServiceAccount
 metadata:
   name: node-local-dns
   namespace: kube-system
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     k8s-app: node-local-dns
@@ -39,6 +41,8 @@ kind: ConfigMap
 metadata:
   name: node-local-dns
   namespace: kube-system
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     k8s-app: node-local-dns
@@ -83,7 +87,10 @@ data:
     }
     .:53 {
       errors
-      cache 300
+      cache 3600 {
+        prefetch 1 60s 10%
+        serve_stale 24h
+      }
       reload
       loop
       bind 0.0.0.0
@@ -96,6 +103,8 @@ kind: DaemonSet
 metadata:
   name: node-local-dns
   namespace: kube-system
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     k8s-app: node-local-dns

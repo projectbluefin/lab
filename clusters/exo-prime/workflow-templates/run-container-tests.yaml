@@ -160,26 +160,27 @@ spec:
         esac
 
         # Resolve the digest remotely only when the caller did not supply one.
+        ZOT_CACHE_HOST="zot-cache.local-registry.svc.cluster.local:5000"
         zot_image() {
           case "$1" in
-            ghcr.io/*) printf '192.168.1.249:5000/ghcr/%s' "${1#ghcr.io/}" ;;
-            quay.io/*) printf '192.168.1.249:5000/quay/%s' "${1#quay.io/}" ;;
-            docker.io/*) printf '192.168.1.249:5000/docker/%s' "${1#docker.io/}" ;;
-            registry.fedoraproject.org/*) printf '192.168.1.249:5000/fedora/%s' "${1#registry.fedoraproject.org/}" ;;
-            registry.k8s.io/*) printf '192.168.1.249:5000/k8s/%s' "${1#registry.k8s.io/}" ;;
-            cgr.dev/*) printf '192.168.1.249:5000/cgr/%s' "${1#cgr.dev/}" ;;
-            public.ecr.aws/*) printf '192.168.1.249:5000/ecr/%s' "${1#public.ecr.aws/}" ;;
-            lscr.io/*) printf '192.168.1.249:5000/lscr/%s' "${1#lscr.io/}" ;;
+            ghcr.io/*) printf '%s/ghcr/%s' "${ZOT_CACHE_HOST}" "${1#ghcr.io/}" ;;
+            quay.io/*) printf '%s/quay/%s' "${ZOT_CACHE_HOST}" "${1#quay.io/}" ;;
+            docker.io/*) printf '%s/docker/%s' "${ZOT_CACHE_HOST}" "${1#docker.io/}" ;;
+            registry.fedoraproject.org/*) printf '%s/fedora/%s' "${ZOT_CACHE_HOST}" "${1#registry.fedoraproject.org/}" ;;
+            registry.k8s.io/*) printf '%s/k8s/%s' "${ZOT_CACHE_HOST}" "${1#registry.k8s.io/}" ;;
+            cgr.dev/*) printf '%s/cgr/%s' "${ZOT_CACHE_HOST}" "${1#cgr.dev/}" ;;
+            public.ecr.aws/*) printf '%s/ecr/%s' "${ZOT_CACHE_HOST}" "${1#public.ecr.aws/}" ;;
+            lscr.io/*) printf '%s/lscr/%s' "${ZOT_CACHE_HOST}" "${1#lscr.io/}" ;;
             *) printf '%s' "$1" ;;
           esac
         }
         ZOT_IMAGE_REPO=$(zot_image "${IMAGE_REPO}")
         case "${ZOT_IMAGE_REPO}" in
-          192.168.1.248:*|192.168.1.249:*|localhost:*|127.0.0.1:*)
+          192.168.1.248:*|192.168.1.249:*|zot-cache.local-registry.svc.cluster.local:*|localhost:*|127.0.0.1:*)
             mkdir -p /etc/containers/registries.conf.d
             cat >/etc/containers/registries.conf.d/bluefin-local-zot.conf <<'EOF'
         [[registry]]
-        location = "192.168.1.249:5000"
+        location = "zot-cache.local-registry.svc.cluster.local:5000"
         insecure = true
         EOF
             SKOPEO_TLS_ARGS=(--tls-verify=false)

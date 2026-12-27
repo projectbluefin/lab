@@ -37,7 +37,11 @@ data:
                   "mostRecentlyPulledCount": 5,
                   "pulledWithin": "720h"
                 }
-              ]
+              ],
+              "keepUntagged": {
+                "mostRecentlyPulledCount": 5,
+                "pulledWithin": "720h"
+              }
             }
           ]
         }
@@ -45,6 +49,7 @@ data:
       "http": {
         "address": "0.0.0.0",
         "port": "5000",
+        "writeTimeout": "30m",
         "compat": ["docker2s2"]
       },
       "log": { "level": "info" },
@@ -61,9 +66,11 @@ data:
             {
               "urls": ["https://ghcr.io"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [
                 { "prefix": "actions/*", "destination": "/ghcr" },
                 { "prefix": "buildbarn/*", "destination": "/ghcr" },
@@ -84,27 +91,29 @@ data:
             {
               "urls": ["https://registry-1.docker.io"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [
-                { "prefix": "bitnami/*", "destination": "/docker" },
                 { "prefix": "curlimages/*", "destination": "/docker" },
                 { "prefix": "envoyproxy/*", "destination": "/docker" },
                 { "prefix": "jrottenberg/*", "destination": "/docker" },
                 { "prefix": "library/*", "destination": "/docker" },
                 { "prefix": "linuxserver/*", "destination": "/docker" },
                 { "prefix": "rancher/*", "destination": "/docker" },
-                { "prefix": "rocm/*", "destination": "/docker" },
-                { "prefix": "vllm/*", "destination": "/docker" }
+                { "prefix": "rocm/*", "destination": "/docker" }
               ]
             },
             {
               "urls": ["https://quay.io"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [
                 { "prefix": "argoproj/*", "destination": "/quay" },
                 { "prefix": "brancz/*", "destination": "/quay" },
@@ -126,17 +135,21 @@ data:
             {
               "urls": ["https://registry.fedoraproject.org"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [{ "prefix": "fedora*", "destination": "/fedora" }]
             },
             {
               "urls": ["https://registry.k8s.io"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [
                 { "prefix": "coredns/*", "destination": "/k8s" },
                 { "prefix": "dns/*", "destination": "/k8s" },
@@ -154,17 +167,21 @@ data:
             {
               "urls": ["https://cgr.dev"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [{ "prefix": "chainguard/*", "destination": "/cgr" }]
             },
             {
               "urls": ["https://public.ecr.aws"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [
                 { "prefix": "docker/library/*", "destination": "/ecr" }
               ]
@@ -172,9 +189,11 @@ data:
             {
               "urls": ["https://lscr.io"],
               "onDemand": true,
+              "stream": true,
+              "maxConcurrentStreams": 32,
+              "manifestCheckInterval": "1h",
+              "manifestCheckTimeout": "10s",
               "tlsVerify": true,
-              "maxRetries": 1,
-              "retryDelay": "2m",
               "content": [{ "prefix": "linuxserver/*", "destination": "/lscr" }]
             }
           ]
@@ -201,6 +220,8 @@ kind: Deployment
 metadata:
   name: zot-cache
   namespace: local-registry
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     app.kubernetes.io/component: registry-cache
@@ -214,7 +235,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "3"
+        lab.projectbluefin.io/config-version: "4"
       labels:
         app: zot-cache
         app.kubernetes.io/part-of: lab
@@ -225,7 +246,7 @@ spec:
         lab.projectbluefin.io/role: control-plane
       containers:
         - name: zot
-          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24@sha256:9988964dc3f76fed99ad9097d096724d2ebce996643de27fc3915c83491b5a91
           args: ["serve", "/etc/zot/config.json"]
           ports:
             - containerPort: 5000

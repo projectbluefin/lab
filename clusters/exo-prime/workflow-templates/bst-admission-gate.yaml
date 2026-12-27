@@ -29,7 +29,7 @@ spec:
         source: |
           set -euo pipefail
 
-          MAX_AGE_SECONDS=60
+          MAX_AGE_SECONDS=90
           NOW="$(date -u +%s)"
           MESH_NODES="$(kubectl get nodes -l lab.projectbluefin.io/usb4-mesh=exo-pair -o jsonpath='{.items[*].metadata.name}')"
           if [[ -z "${MESH_NODES}" ]]; then

@@ -264,18 +264,6 @@ data:
         action-cache: *build-cache
         max-execution-timeout: 43200
         poll-interval: 0.5
-        assigners:
-          - !priority-age-assigner
-            count: 1
-            interval: 0.2
-            bot-assignment-strategy: !assign-by-capacity
-              sampling: !sampling-config
-                sample-size: 8
-                max-attempts: 3
-                weights: !sampling-weights
-                  priority: -10.0
-                  locality: 0.0
-                  capacity: 10.0
         pruner-job-max-age:
           days: 7
         property-set: !dynamic-property-set
@@ -304,6 +292,8 @@ kind: Deployment
 metadata:
   name: controller
   namespace: buildgrid
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -385,6 +375,8 @@ kind: Service
 metadata:
   name: controller
   namespace: buildgrid
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -400,6 +392,8 @@ kind: Deployment
 metadata:
   name: bots
   namespace: buildgrid
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -481,6 +475,8 @@ kind: Service
 metadata:
   name: bots
   namespace: buildgrid
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -546,6 +542,7 @@ metadata:
   namespace: buildgrid
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:

@@ -38,3 +38,10 @@ def test_registry_mirrors_prefer_zot_cache_and_fall_back_upstream():
             mirror = config["host"][f"http://10.99.0.5:30434/v2/{namespace}"]
             assert mirror["capabilities"] == ["pull", "resolve"]
             assert mirror["override_path"] is True
+            lan_mirror = config["host"][f"http://192.168.1.249:5000/v2/{namespace}"]
+            assert lan_mirror["capabilities"] == ["pull", "resolve"]
+            assert lan_mirror["override_path"] is True
+        if node in ("exo-0", "exo-1"):
+            local_config = tomllib.loads(hosts["/etc/containerd/certs.d/192.168.1.248:5000/hosts.toml"])
+            assert local_config["host"]["http://10.99.0.5:30674"]["capabilities"] == ["pull", "resolve", "push"]
+            assert local_config["host"]["http://192.168.1.248:5000"]["capabilities"] == ["pull", "resolve", "push"]

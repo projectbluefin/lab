@@ -190,6 +190,7 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -316,6 +317,7 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -337,6 +339,7 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -416,6 +419,7 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -432,6 +436,8 @@ kind: Deployment
 metadata:
   name: bb-remote-asset
   namespace: buildbarn
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -449,7 +455,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       nodeSelector:
-        lab.projectbluefin.io/role: control-plane
+        lab.projectbluefin.io/usb4-mesh: exo-pair
       containers:
         - name: bb-remote-asset
           image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e

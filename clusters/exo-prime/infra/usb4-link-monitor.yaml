@@ -120,7 +120,7 @@ spec:
                 STATE=down
                 if [[ "$(cat ${IF}/operstate 2>/dev/null || true)" == "up" ]] \
                    && [[ "$(cat ${IF}/carrier 2>/dev/null || true)" == "1" ]] \
-                   && timeout 2 bash -c "</dev/tcp/${PEER_IP}/10250" 2>/dev/null; then
+                   && curl -sk --max-time 2 "https://${PEER_IP}:10250/healthz" >/dev/null 2>&1; then
                   STATE=up
                 fi
                 RENEW_TIME="$(date -u +%Y-%m-%dT%H:%M:%S.%6NZ)"
@@ -155,7 +155,7 @@ spec:
                 renewTime: "${RENEW_TIME}"
               EOF
                 fi
-                sleep 15
+                sleep 30
               done
           resources:
             requests:

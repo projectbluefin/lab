@@ -440,20 +440,21 @@ spec:
         echo "ChairLift commit: $(cat /workspace/lane/chairlift-commit)" | tee /tmp/results/chairlift-commit.txt >&2
 
         # --- target image: through the local Zot pull-through cache --------
+        ZOT_CACHE_HOST="zot-cache.local-registry.svc.cluster.local:5000"
         zot_image() {
           case "$1" in
-            ghcr.io/*) printf '192.168.1.249:5000/ghcr/%s' "${1#ghcr.io/}" ;;
-            quay.io/*) printf '192.168.1.249:5000/quay/%s' "${1#quay.io/}" ;;
-            docker.io/*) printf '192.168.1.249:5000/docker/%s' "${1#docker.io/}" ;;
+            ghcr.io/*) printf '%s/ghcr/%s' "${ZOT_CACHE_HOST}" "${1#ghcr.io/}" ;;
+            quay.io/*) printf '%s/quay/%s' "${ZOT_CACHE_HOST}" "${1#quay.io/}" ;;
+            docker.io/*) printf '%s/docker/%s' "${ZOT_CACHE_HOST}" "${1#docker.io/}" ;;
             *) printf '%s' "$1" ;;
           esac
         }
         ZOT_IMAGE_REPO=$(zot_image "${IMAGE_REPO}")
         PULL_TLS_ARGS=()
         case "${ZOT_IMAGE_REPO}" in
-          192.168.1.248:*|192.168.1.249:*|localhost:*|127.0.0.1:*)
+          192.168.1.248:*|192.168.1.249:*|zot-cache.local-registry.svc.cluster.local:*|localhost:*|127.0.0.1:*)
             mkdir -p /etc/containers/registries.conf.d
-            printf '%s\n' '[[registry]]' 'location = "192.168.1.249:5000"' 'insecure = true' \
+            printf '%s\n' '[[registry]]' 'location = "zot-cache.local-registry.svc.cluster.local:5000"' 'insecure = true' \
               >/etc/containers/registries.conf.d/bluefin-local-zot.conf
             PULL_TLS_ARGS=(--tls-verify=false)
             ;;

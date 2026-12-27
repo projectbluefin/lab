@@ -41,15 +41,21 @@ spec:
             if [[ -z "${LINK}" ]]; then
               LINK="$(kubectl get node "${NODE}" -o jsonpath='{.metadata.annotations.lab\.projectbluefin\.io/usb4-link}')"
             fi
-            OBSERVED_AT="$(kubectl get node "${NODE}" -o jsonpath='{.metadata.annotations.lab\.projectbluefin\.io/usb4-link-observed-at}')"
             READY="$(kubectl get node "${NODE}" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')"
 
-            if [[ "${LINK}" != "up" || ! "${OBSERVED_AT}" =~ ^[0-9]+$ || "${READY}" != "True" ]]; then
-              echo "USB4 BuildGrid gate rejected ${NODE}: link=${LINK:-missing} (label/annotation lab.projectbluefin.io/usb4-link) observed-at=${OBSERVED_AT:-missing} ready=${READY:-unknown}" >&2
+            LEASE_LINK="$(kubectl get lease -n kube-system "usb4-link-${NODE}" -o jsonpath='{.metadata.annotations.lab\.projectbluefin\.io/usb4-link}' 2>/dev/null || true)"
+            RENEW_TIME="$(kubectl get lease -n kube-system "usb4-link-${NODE}" -o jsonpath='{.spec.renewTime}' 2>/dev/null || true)"
+            OBSERVED_AT=""
+            if [[ -n "${RENEW_TIME}" ]]; then
+              OBSERVED_AT="$(date -u -d "${RENEW_TIME}" +%s 2>/dev/null || true)"
+            fi
+
+            if [[ "${LINK}" != "up" || "${LEASE_LINK}" != "up" || ! "${OBSERVED_AT}" =~ ^[0-9]+$ || "${READY}" != "True" ]]; then
+              echo "USB4 BuildGrid gate rejected ${NODE}: link=${LINK:-missing} lease-link=${LEASE_LINK:-missing} renew-time=${RENEW_TIME:-missing} ready=${READY:-unknown}" >&2
               exit 1
             fi
             if (( NOW - OBSERVED_AT > MAX_AGE_SECONDS )); then
-              echo "USB4 BuildGrid gate rejected ${NODE}: observation is stale ($((NOW - OBSERVED_AT))s old)" >&2
+              echo "USB4 BuildGrid gate rejected ${NODE}: lease heartbeat is stale ($((NOW - OBSERVED_AT))s old)" >&2
               exit 1
             fi
           done

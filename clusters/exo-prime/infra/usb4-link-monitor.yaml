@@ -35,6 +35,34 @@ subjects:
     name: usb4-link-monitor
     namespace: kube-system
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: usb4-link-monitor
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: lab
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: usb4-link-monitor
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: usb4-link-monitor
+subjects:
+  - kind: ServiceAccount
+    name: usb4-link-monitor
+    namespace: kube-system
+---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -86,6 +114,7 @@ spec:
                 *) echo "unsupported node ${NODE_NAME}" >&2; exit 1 ;;
               esac
               IF=/sys/class/net/thunderbolt0
+              LEASE_NAME="usb4-link-${NODE_NAME}"
               LAST=""
               while true; do
                 STATE=down
@@ -94,18 +123,37 @@ spec:
                    && timeout 2 bash -c "</dev/tcp/${PEER_IP}/10250" 2>/dev/null; then
                   STATE=up
                 fi
-                OBSERVED_AT="$(date -u +%s)"
-                if kubectl annotate node "${NODE_NAME}" \
-                     "lab.projectbluefin.io/usb4-link=${STATE}" \
-                     "lab.projectbluefin.io/usb4-link-observed-at=${OBSERVED_AT}" \
-                     --overwrite >/dev/null \
-                   && kubectl label node "${NODE_NAME}" \
-                     "lab.projectbluefin.io/usb4-link=${STATE}" \
-                     --overwrite >/dev/null; then
-                  [[ "${STATE}" != "${LAST}" ]] && echo "usb4-link -> ${STATE}"
-                  LAST="${STATE}"
-                else
-                  echo "annotate/label failed, will retry" >&2
+                RENEW_TIME="$(date -u +%Y-%m-%dT%H:%M:%S.%6NZ)"
+                # Patch the Node only on startup and state transitions to avoid
+                # a 15s Node watch storm across every informer in the cluster.
+                if [[ "${STATE}" != "${LAST}" ]]; then
+                  if kubectl annotate node "${NODE_NAME}" \
+                       "lab.projectbluefin.io/usb4-link=${STATE}" \
+                       --overwrite >/dev/null \
+                     && kubectl label node "${NODE_NAME}" \
+                       "lab.projectbluefin.io/usb4-link=${STATE}" \
+                       --overwrite >/dev/null; then
+                    echo "usb4-link -> ${STATE}"
+                    LAST="${STATE}"
+                  else
+                    echo "node annotate/label failed, will retry" >&2
+                  fi
+                fi
+                # Write the 15s liveness heartbeat to a namespaced Lease.
+                LEASE_PATCH="{\"metadata\":{\"annotations\":{\"lab.projectbluefin.io/usb4-link\":\"${STATE}\"}},\"spec\":{\"holderIdentity\":\"${NODE_NAME}\",\"renewTime\":\"${RENEW_TIME}\"}}"
+                if ! kubectl patch lease "${LEASE_NAME}" -n kube-system --type=merge -p "${LEASE_PATCH}" >/dev/null 2>&1; then
+                  kubectl apply -f - >/dev/null <<EOF || echo "lease update failed, will retry" >&2
+              apiVersion: coordination.k8s.io/v1
+              kind: Lease
+              metadata:
+                name: ${LEASE_NAME}
+                namespace: kube-system
+                annotations:
+                  lab.projectbluefin.io/usb4-link: "${STATE}"
+              spec:
+                holderIdentity: "${NODE_NAME}"
+                renewTime: "${RENEW_TIME}"
+              EOF
                 fi
                 sleep 15
               done

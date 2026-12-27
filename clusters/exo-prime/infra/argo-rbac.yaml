@@ -1,5 +1,42 @@
 # Consolidated Argo Workflows RBAC, VM PriorityClass, and KubeStellar Console
 # lab-surface RBAC for Gen-2 exo-prime.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bst-build
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: bst-build
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+rules:
+  # Minimum Argo wait-sidecar permissions; zero secrets, pods, or cluster-read.
+  - apiGroups: [argoproj.io]
+    resources: [workflowtaskresults]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bst-build
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+subjects:
+  - kind: ServiceAccount
+    name: bst-build
+    namespace: argo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: bst-build
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -44,12 +81,6 @@ rules:
   - apiGroups: [kubevirt.io]
     resources: [virtualmachines, virtualmachineinstances, virtualmachineinstancemigrations]
     verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [cdi.kubevirt.io]
-    resources: [datavolumes, datasources]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [""]
-    resources: [persistentvolumeclaims, pods]
-    verbs: [get, list, watch, create, delete]
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, list]
@@ -61,6 +92,34 @@ rules:
       - virtualmachineinstances/console
       - virtualmachineinstances/portforward
     verbs: [get, update, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argo-kubevirt-manager-ns
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, pods]
+    verbs: [get, list, watch, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-kubevirt-manager-ns
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argo-kubevirt-manager-ns
+subjects:
+  - kind: ServiceAccount
+    name: argo
+    namespace: argo
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -117,6 +176,9 @@ rules:
     resources: [nodes, pods, pods/log, namespaces, events, services, endpoints, configmaps,
       persistentvolumes, persistentvolumeclaims, serviceaccounts, resourcequotas, limitranges]
     verbs: ["get", "list", "watch"]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: ["get", "list"]
   - apiGroups: [apps, batch, policy, storage.k8s.io, scheduling.k8s.io, apiextensions.k8s.io,
       networking.k8s.io, discovery.k8s.io, metrics.k8s.io, argoproj.io, kubevirt.io,
       cdi.kubevirt.io, snapshot.storage.k8s.io, control.kubestellar.io, tenancy.kflex.kubestellar.org,

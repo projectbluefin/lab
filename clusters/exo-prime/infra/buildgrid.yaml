@@ -1,7 +1,7 @@
 # BuildGrid control plane + workers on exo-prime.
 # - database (PostgreSQL, 20Gi local-path-retain, password auth via Secret buildgrid-db-auth)
 # - controller + bots pinned to lab.projectbluefin.io/role=control-plane
-# - cas (2 replicas) + worker DaemonSet strictly on lab.projectbluefin.io/usb4-mesh=exo-pair
+# - cas (2 replicas) + worker StatefulSet strictly on lab.projectbluefin.io/usb4-mesh=exo-pair
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -621,8 +621,20 @@ spec:
       port: 50051
       targetPort: grpc
 ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  clusterIP: None
+  selector:
+    app: buildgrid-worker
+---
 apiVersion: apps/v1
-kind: DaemonSet
+kind: StatefulSet
 metadata:
   name: worker
   namespace: buildgrid
@@ -631,6 +643,12 @@ metadata:
   labels:
     app.kubernetes.io/part-of: lab
 spec:
+  serviceName: worker
+  replicas: 2
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
   selector:
     matchLabels:
       app: buildgrid-worker
@@ -644,6 +662,13 @@ spec:
       terminationGracePeriodSeconds: 120
       nodeSelector:
         lab.projectbluefin.io/usb4-mesh: exo-pair
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: buildgrid-worker
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: worker
           image: 192.168.1.248:5000/buildgrid/buildbox@sha256:2f16b34913d1e26f31a79cef99c0079e9404d6fc165be452e8a8171cf84e42d9
@@ -728,12 +753,12 @@ spec:
           hostPath:
             path: /dev/fuse
             type: CharDevice
-        - name: casd-cache
-          ephemeral:
-            volumeClaimTemplate:
-              spec:
-                accessModes: [ReadWriteOnce]
-                storageClassName: local-path
-                resources:
-                  requests:
-                    storage: 200Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: casd-cache
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path-retain
+        resources:
+          requests:
+            storage: 200Gi

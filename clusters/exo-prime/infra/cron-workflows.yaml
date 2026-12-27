@@ -1,6 +1,6 @@
 # Gen-2 exo-prime CronWorkflows (consolidated from Gen-1 manifests/).
 # - orphan-pod-gc & orphan-vm-cleanup run on control-plane (no hostname pinning).
-# - image-poll-dakota tracks digest freshness only (run-qa: false); nightly-dakota runs daily QA.
+# - image-poll-dakota is suspended while run-qa is false; nightly-dakota runs digest-gated daily QA.
 # - dakota-commit-poller & server-commit-poller stay suspended until the exo-0 <-> exo-1 USB4 link is up.
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
@@ -11,7 +11,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   schedules:
-    - "*/30 * * * *"
+    - "0 */6 * * *"
   timezone: "UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
@@ -28,6 +28,7 @@ spec:
           lab.projectbluefin.io/role: control-plane
         script:
           image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          imagePullPolicy: IfNotPresent
           command: [bash]
           resources:
             requests:
@@ -91,7 +92,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   schedules:
-    - "*/30 * * * *"
+    - "0 */6 * * *"
   timezone: "UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
@@ -108,6 +109,7 @@ spec:
           lab.projectbluefin.io/role: control-plane
         script:
           image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          imagePullPolicy: IfNotPresent
           command: [bash]
           resources:
             requests:
@@ -145,7 +147,8 @@ metadata:
     app.kubernetes.io/part-of: lab
     bluefin.io/trigger: digest-poll
 spec:
-  suspend: false
+  # Suspended while run-qa is "false" so it does not poll GHCR 24x/day for unread state.
+  suspend: true
   schedules:
     - "8 * * * *"
   timezone: "UTC"
@@ -217,6 +220,10 @@ spec:
                     value: "{{workflow.parameters.variant}}"
                   - name: branch
                     value: "{{workflow.parameters.branch}}"
+                  - name: testsuite-branch
+                    value: "{{workflow.parameters.testsuite-branch}}"
+                  - name: testsuite-repo
+                    value: "{{workflow.parameters.testsuite-repo}}"
             - name: update-digest
               depends: "check-digest.Succeeded && (run-pipeline.Succeeded || run-pipeline.Skipped)"
               when: "{{tasks.check-digest.outputs.parameters.changed}} == true"
@@ -259,18 +266,126 @@ spec:
     ttlStrategy:
       secondsAfterSuccess: 86400
       secondsAfterFailure: 604800
-    workflowTemplateRef:
-      name: dakota-qa-pipeline
+    entrypoint: check-and-run
     arguments:
       parameters:
         - name: image
           value: "192.168.1.248:5000/dakota"
         - name: image-tag
           value: "testing"
+        - name: state-key
+          value: "nightly-dakota-tested-digest"
         - name: suites
           value: "smoke,developer,system"
         - name: variant
           value: "dakota"
+    templates:
+      - name: check-and-run
+        dag:
+          tasks:
+            - name: check-digest
+              template: check-local-digest
+              arguments:
+                parameters:
+                  - name: image
+                    value: "{{workflow.parameters.image}}"
+                  - name: image-tag
+                    value: "{{workflow.parameters.image-tag}}"
+                  - name: state-key
+                    value: "{{workflow.parameters.state-key}}"
+            - name: run-qa
+              depends: "check-digest.Succeeded"
+              when: "{{tasks.check-digest.outputs.parameters.changed}} == true"
+              templateRef:
+                name: dakota-qa-pipeline
+                template: pipeline
+              arguments:
+                parameters:
+                  - name: image
+                    value: "{{workflow.parameters.image}}"
+                  - name: image-tag
+                    value: "{{workflow.parameters.image-tag}}"
+                  - name: image-digest
+                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
+                  - name: suites
+                    value: "{{workflow.parameters.suites}}"
+                  - name: variant
+                    value: "{{workflow.parameters.variant}}"
+                  - name: branch
+                    value: "main"
+                  - name: testsuite-branch
+                    value: "main"
+                  - name: testsuite-repo
+                    value: "https://github.com/projectbluefin/testsuite"
+            - name: update-digest
+              depends: "run-qa.Succeeded"
+              templateRef:
+                name: image-poller
+                template: update-local
+              arguments:
+                parameters:
+                  - name: state-key
+                    value: "{{workflow.parameters.state-key}}"
+                  - name: remote-digest
+                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
+                  - name: expected-digest
+                    value: "{{tasks.check-digest.outputs.parameters.stored-digest}}"
+      - name: check-local-digest
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        inputs:
+          parameters:
+            - name: image
+            - name: image-tag
+            - name: state-key
+        outputs:
+          parameters:
+            - name: changed
+              valueFrom:
+                path: /tmp/changed
+            - name: remote-digest
+              valueFrom:
+                path: /tmp/remote-digest
+            - name: stored-digest
+              valueFrom:
+                path: /tmp/stored-digest
+        script:
+          image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          imagePullPolicy: IfNotPresent
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          source: |
+            set -euo pipefail
+            IMAGE_REF="{{inputs.parameters.image}}:{{inputs.parameters.image-tag}}"
+            KEY="{{inputs.parameters.state-key}}"
+            REMOTE=$(timeout 60s skopeo inspect --tls-verify=false --no-tags \
+              --format '{{.Digest}}' "docker://${IMAGE_REF}" 2>/dev/null || true)
+            if [[ -z "${REMOTE}" ]]; then
+              echo "Failed to resolve digest for ${IMAGE_REF}; skipping nightly QA." >&2
+              printf 'none' > /tmp/remote-digest
+              printf '' > /tmp/stored-digest
+              printf 'false' > /tmp/changed
+              exit 0
+            fi
+            STORED=$(kubectl get configmap image-polling-digests -n argo \
+              -o jsonpath="{.data.${KEY}}" 2>/dev/null || true)
+            printf '%s' "${REMOTE}" > /tmp/remote-digest
+            printf '%s' "${STORED}" > /tmp/stored-digest
+            echo "Remote: ${REMOTE}" >&2
+            echo "Stored: ${STORED:-<none>}" >&2
+            if [[ "${REMOTE}" == "${STORED}" ]]; then
+              echo "Digest unchanged; skipping nightly QA." >&2
+              printf 'false' > /tmp/changed
+            else
+              echo "Digest changed; running nightly QA." >&2
+              printf 'true' > /tmp/changed
+            fi
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow

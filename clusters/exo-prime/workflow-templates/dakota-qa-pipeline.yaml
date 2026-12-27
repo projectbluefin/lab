@@ -44,31 +44,49 @@ spec:
     # `templateRef`, so the per-workflow fan-out cap must live on the template
     # itself or one pipeline can hold most of the `ghost-container-qa` slots.
     parallelism: 2
+    inputs:
+      parameters:
+      - name: image
+        default: "{{workflow.parameters.image}}"
+      - name: image-tag
+        default: "{{workflow.parameters.image-tag}}"
+      - name: image-digest
+        default: "{{workflow.parameters.image-digest}}"
+      - name: suites
+        default: "{{workflow.parameters.suites}}"
+      - name: variant
+        default: "{{workflow.parameters.variant}}"
+      - name: branch
+        default: "{{workflow.parameters.branch}}"
+      - name: testsuite-branch
+        default: "{{workflow.parameters.testsuite-branch}}"
+      - name: testsuite-repo
+        default: "{{workflow.parameters.testsuite-repo}}"
     dag:
       tasks:
       - name: test-lane
         withItems: [smoke, common, developer, software, system]
-        when: "'{{workflow.parameters.suites}}' =~ '{{item}}'"
+        when: "'{{inputs.parameters.suites}}' =~ '{{item}}'"
         templateRef:
           name: run-container-tests
           template: run-container-tests
         arguments:
           parameters:
           - name: image
-            value: "{{workflow.parameters.image}}"
+            value: "{{inputs.parameters.image}}"
           - name: image-tag
-            value: "{{workflow.parameters.image-tag}}"
+            value: "{{inputs.parameters.image-tag}}"
           - name: image-digest
-            value: "{{workflow.parameters.image-digest}}"
+            value: "{{inputs.parameters.image-digest}}"
           - name: suite
             value: "{{item}}"
           - name: variant
-            value: "{{workflow.parameters.variant}}"
+            value: "{{inputs.parameters.variant}}"
           - name: branch
-            value: "{{workflow.parameters.branch}}"
+            value: "{{inputs.parameters.branch}}"
           - name: testsuite-branch
-            value: "{{workflow.parameters.testsuite-branch}}"
+            value: "{{inputs.parameters.testsuite-branch}}"
           - name: testsuite-repo
-            value: "{{workflow.parameters.testsuite-repo}}"
+            value: "{{inputs.parameters.testsuite-repo}}"
           - name: behave-tags
             value: ""

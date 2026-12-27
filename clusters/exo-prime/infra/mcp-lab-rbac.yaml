@@ -36,3 +36,23 @@ subjects:
   - kind: ServiceAccount
     name: mcp-client
     namespace: mcp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-lan-http
+  namespace: mcp
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: mcp
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/instance: mcp
+    app.kubernetes.io/name: kubernetes-mcp-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 32767
+      protocol: TCP

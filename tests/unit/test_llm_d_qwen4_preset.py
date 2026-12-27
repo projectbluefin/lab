@@ -76,4 +76,4 @@ def test_model_servers_pin_the_verified_build():
     assert set(deployments) == {"llm-d-exo-0", "llm-d-exo-1"}
     for deployment in deployments.values():
         (container,) = deployment["spec"]["template"]["spec"]["containers"]
-        assert container["image"] == "192.168.1.248:5000/llama.cpp:server-vulkan-b13032"
+        assert container["image"] == "ghcr.io/ggml-org/llama.cpp:server-vulkan@sha256:7b9d34b28eec989a7495b07d865b5268d55087c781453a221d6e818a9b2f9773"

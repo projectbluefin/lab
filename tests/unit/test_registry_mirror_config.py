@@ -3,36 +3,38 @@ from pathlib import Path
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = ROOT / "manifests/registry-mirror-config.yaml"
+BUTANE_DIR = ROOT / "clusters/exo-prime/butane"
+
+EXPECTED_MIRRORS = (
+    ("ghcr.io", "ghcr", "https://ghcr.io"),
+    ("docker.io", "docker", "https://registry-1.docker.io"),
+    ("quay.io", "quay", "https://quay.io"),
+    ("registry.fedoraproject.org", "fedora", "https://registry.fedoraproject.org"),
+    ("registry.k8s.io", "k8s", "https://registry.k8s.io"),
+    ("cgr.dev", "cgr", "https://cgr.dev"),
+    ("public.ecr.aws", "ecr", "https://public.ecr.aws"),
+    ("lscr.io", "lscr", "https://lscr.io"),
+)
 
 
-def _config_map():
-    return next(
-        document
-        for document in yaml.safe_load_all(MANIFEST.read_text(encoding="utf-8"))
-        if document["kind"] == "ConfigMap"
-    )
+def _hosts_toml_by_path(node: str) -> dict[str, str]:
+    doc = yaml.safe_load((BUTANE_DIR / f"{node}.bu").read_text(encoding="utf-8"))
+    return {
+        entry["path"]: entry["contents"]["inline"]
+        for entry in doc["storage"]["files"]
+        if entry["path"].startswith("/etc/containerd/certs.d/")
+    }
 
 
-def test_registry_mirrors_prefer_zot_and_fall_back_upstream():
-    # Zot first; the upstream `server` is only tried when the mirror is down, so a
-    # Zot outage at boot cannot block the pulls needed to recover Zot.
-    hosts = _config_map()["data"]
-
-    for registry, namespace, upstream in (
-        ("ghcr.io", "ghcr", "https://ghcr.io"),
-        ("docker.io", "docker", "https://registry-1.docker.io"),
-        ("quay.io", "quay", "https://quay.io"),
-        ("registry.fedoraproject.org", "fedora", "https://registry.fedoraproject.org"),
-        ("registry.k8s.io", "k8s", "https://registry.k8s.io"),
-        ("cgr.dev", "cgr", "https://cgr.dev"),
-        ("public.ecr.aws", "ecr", "https://public.ecr.aws"),
-        ("lscr.io", "lscr", "https://lscr.io"),
-    ):
-        config = tomllib.loads(hosts[f"{registry}.hosts.toml"])
-        assert config["server"] == upstream
-        mirror = config["host"][f"http://192.168.1.102:30501/v2/{namespace}"]
-        assert mirror["capabilities"] == ["pull", "resolve"]
-        assert mirror["override_path"] is True
+def test_registry_mirrors_prefer_zot_cache_and_fall_back_upstream():
+    for node in ("exo-prime", "exo-0", "exo-1"):
+        hosts = _hosts_toml_by_path(node)
+        for registry, namespace, upstream in EXPECTED_MIRRORS:
+            path = f"/etc/containerd/certs.d/{registry}/hosts.toml"
+            assert path in hosts, f"{node}.bu missing {path}"
+            config = tomllib.loads(hosts[path])
+            assert config["server"] == upstream
+            mirror = config["host"][f"http://10.99.0.5:30434/v2/{namespace}"]
+            assert mirror["capabilities"] == ["pull", "resolve"]
+            assert mirror["override_path"] is True

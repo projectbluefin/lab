@@ -13,8 +13,8 @@ def load_documents(path):
 
 def test_zot_metrics_are_enabled_on_both_registries():
     for path, workload_kind in (
-        ("manifests/zot-cache.yaml", "DaemonSet"),
-        ("manifests/zot-writable.yaml", "Deployment"),
+        ("clusters/exo-prime/infra/zot-cache.yaml", "Deployment"),
+        ("clusters/exo-prime/infra/zot-local.yaml", "Deployment"),
     ):
         documents = load_documents(path)
         config_map = next(doc for doc in documents if doc["kind"] == "ConfigMap")
@@ -39,7 +39,7 @@ def test_safe_build_workflows_emit_only_low_cardinality_metrics():
 
     for filename, pipeline in pipelines.items():
         workflow = yaml.safe_load(
-            (ROOT / "argo/workflow-templates" / filename).read_text(encoding="utf-8")
+            (ROOT / "clusters/exo-prime/workflow-templates" / filename).read_text(encoding="utf-8")
         )
         metrics = workflow["spec"]["metrics"]["prometheus"]
 

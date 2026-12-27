@@ -10,7 +10,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "argo/workflow-templates/run-container-tests.yaml"
+TEMPLATE = ROOT / "clusters/exo-prime/workflow-templates/run-container-tests.yaml"
 
 
 def _report(tmp_path, data, behave_rc):

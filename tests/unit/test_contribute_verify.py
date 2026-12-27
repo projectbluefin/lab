@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def run_gate(tmp_path, request):
-    documents = yaml.safe_load_all((ROOT / "manifests/contribute.yaml").read_text())
+    documents = yaml.safe_load_all((ROOT / "clusters/exo-prime/infra/contribute.yaml").read_text())
     data = next(d["data"] for d in documents if d and d.get("kind") == "ConfigMap")
     assert "verify.py" in data, "required-regression gate asset is not implemented"
     script = tmp_path / "verify.py"

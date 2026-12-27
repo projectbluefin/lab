@@ -1,0 +1,80 @@
+"""Audit invariants for Gen-2 clusters/exo-prime/ manifests."""
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+EXO_PRIME = ROOT / "clusters/exo-prime"
+INTERNAL_REGISTRIES = {"192.168.1.248:5000", "192.168.1.249:5000", "localhost"}
+
+
+def _docs(rel_path: str):
+    return [
+        doc
+        for doc in yaml.safe_load_all((EXO_PRIME / rel_path).read_text(encoding="utf-8"))
+        if isinstance(doc, dict)
+    ]
+
+
+def test_cluster_tuning_preserves_part_of_labels():
+    docs = _docs("infra/cluster-tuning.yaml")
+    argocd_cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "argocd-cm")
+    cilium_cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "cilium-config")
+
+    assert argocd_cm["metadata"].get("labels", {}).get("app.kubernetes.io/part-of") == "argocd"
+    assert cilium_cm["metadata"].get("labels", {}).get("app.kubernetes.io/part-of") == "cilium"
+
+
+def test_zot_local_retention_covers_dakota_variants_and_catch_all():
+    docs = _docs("infra/zot-local.yaml")
+    config_map = next(d for d in docs if d["kind"] == "ConfigMap")
+    config = json.loads(config_map["data"]["config.json"])
+    covered = {
+        repo
+        for policy in config["storage"]["retention"]["policies"]
+        for repo in policy.get("repositories", [])
+    }
+
+    assert {"dakota-gaming", "dakota-nvidia-gaming", "**"} <= covered, covered
+
+
+def test_os_update_cache_does_not_pin_latest_releases_for_30d():
+    text = (EXO_PRIME / "infra/os-update-cache.yaml").read_text(encoding="utf-8")
+    match = re.search(r"location\s*~\s*\^/releases/latest/download/\(\.\+\)\$\s*\{([^}]*)\}", text, re.S)
+    assert match, "expected /releases/latest/download/ location block"
+    assert "30d" not in match.group(1), "mutable /releases/latest/download/ must not cache for 30d"
+
+
+def test_bst_build_re_does_not_use_default_argo_service_account():
+    doc = _docs("workflow-templates/bst-build-re.yaml")[0]
+    build_tmpl = next(t for t in doc["spec"]["templates"] if t["name"] == "build")
+    sa = build_tmpl.get("serviceAccountName")
+    assert sa and sa != "argo", f"bst-build-re build template must use a scoped SA, got {sa!r}"
+
+
+def test_no_external_floating_latest_tags():
+    offenders = []
+    image_re = re.compile(r"^\s*(?:-\s+)?image:\s*(?:&\S+\s+)?(.+)$")
+    for path in sorted(EXO_PRIME.rglob("*.yaml")):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "tag-lint-ignore" in line:
+                continue
+            m = image_re.match(line)
+            if not m:
+                continue
+            raw = m.group(1).strip()
+            if raw.startswith(("#", "*")):
+                continue
+            imgref = raw.split()[0].strip("\"'")
+            if "{{" in imgref or "}}" in imgref or "@sha256:" in imgref:
+                continue
+            registry = imgref.split("/", 1)[0]
+            if registry in INTERNAL_REGISTRIES:
+                continue
+            if re.search(r":(latest|latest-dev)$", imgref):
+                offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {imgref}")
+
+    assert not offenders, "External floating :latest/:latest-dev tags found:\n" + "\n".join(offenders)

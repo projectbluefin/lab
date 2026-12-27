@@ -18,7 +18,7 @@ def load(path):
 
 def run_check_sha(tmp_path, *, lanes, running, force="false", stored=STORED_SHA):
     """Run the real check-sha script against stub kubectl/curl; return (changed, result)."""
-    template = load("argo/workflow-templates/bst-commit-poller.yaml")
+    template = load("clusters/exo-prime/workflow-templates/bst-commit-poller.yaml")
     check = next(t for t in template["spec"]["templates"] if t["name"] == "check-sha")
     source = check["script"]["source"].replace("/tmp/", f"{tmp_path}/")
     for name, value in {
@@ -99,7 +99,7 @@ def test_shared_bst_pollers_are_suspended_but_staggered_for_on_demand():
     # The file and schedule are kept so `argo submit --from
     # cronworkflow/dakota-commit-poller` and `just force-dakota-poll` remain
     # the on-demand escape hatch.
-    template = load("argo/workflow-templates/bst-commit-poller.yaml")
+    template = load("clusters/exo-prime/workflow-templates/bst-commit-poller.yaml")
     templates = {item["name"]: item for item in template["spec"]["templates"]}
 
     assert template["metadata"]["name"] == "bst-commit-poller"
@@ -110,10 +110,15 @@ def test_shared_bst_pollers_are_suspended_but_staggered_for_on_demand():
     }
     assert parameters["force"] == "false"
 
+    cron_docs = {
+        doc["metadata"]["name"]: doc
+        for doc in yaml.safe_load_all((ROOT / "clusters/exo-prime/infra/cron-workflows.yaml").read_text(encoding="utf-8"))
+        if doc
+    }
     for name, schedule, entrypoint in (
         ("dakota", "2-59/5 * * * *", "poll-dakota"),
     ):
-        cron = load(f"manifests/{name}-commit-poller.yaml")
+        cron = cron_docs[f"{name}-commit-poller"]
         assert cron["spec"]["suspend"] is True
         assert cron["spec"]["schedules"] == [schedule]
         assert cron["spec"]["concurrencyPolicy"] == "Forbid"
@@ -128,7 +133,7 @@ def test_shared_bst_pollers_are_suspended_but_staggered_for_on_demand():
 
 
 def test_bst_poller_persists_only_successful_non_stale_builds():
-    template = load("argo/workflow-templates/bst-commit-poller.yaml")
+    template = load("clusters/exo-prime/workflow-templates/bst-commit-poller.yaml")
     templates = {item["name"]: item for item in template["spec"]["templates"]}
 
     for entrypoint in ("poll-dakota",):

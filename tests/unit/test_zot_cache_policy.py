@@ -6,7 +6,7 @@ import yaml
 def sync_registries():
     manifest = next(
         document
-        for document in yaml.safe_load_all(Path("manifests/zot-cache.yaml").read_text())
+        for document in yaml.safe_load_all(Path("clusters/exo-prime/infra/zot-cache.yaml").read_text())
         if document["kind"] == "ConfigMap"
     )
     config = yaml.safe_load(manifest["data"]["config.json"])

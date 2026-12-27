@@ -40,30 +40,46 @@ jobs:
         run: actionlint
 
       - name: Lint workflow-templates (offline, cross-file refs)
-        run: argo lint --offline argo/workflow-templates/
+        run: argo lint --offline clusters/exo-prime/workflow-templates/
 
-      - name: Lint bootstrap templates (offline)
-        run: argo lint --offline argo/bootstrap/
-
-      - name: Registry allowlist check
+      - name: Registry allowlist and floating-tag check
         run: |
-          # Fail if any image: reference uses a registry not in the cluster cache.
-          # Add '# registry-lint-ignore' to a line to exempt it (e.g. ROCm device plugin).
+          # Fail if any image: reference uses an uncached registry or a floating
+          # :latest / :latest-dev tag on an external registry.
+          # Add '# registry-lint-ignore' to exempt a registry, or
+          # '# tag-lint-ignore' to exempt a floating tag.
           FAIL=0
           while IFS= read -r line; do
-            grep -q 'registry-lint-ignore' <<<"$line" && continue
             imgref=$(echo "$line" | sed 's/.*image:[[:space:]]*//' | awk '{print $1}' | tr -d "\"'")
-            [[ -z "$imgref" || "${imgref:0:1}" == "#" ]] && continue
+            [[ -z "$imgref" || "${imgref:0:1}" == "#" || "${imgref:0:1}" == "*" ]] && continue
+            # Strip YAML anchor prefix (e.g. "&review_image 192.168.1.248:5000/...")
+            if [[ "${imgref:0:1}" == "&" ]]; then
+              imgref=$(echo "$line" | sed 's/.*image:[[:space:]]*&[^[:space:]]*[[:space:]]*//' | awk '{print $1}' | tr -d "\"'")
+            fi
             # Skip Argo parameter interpolations; the real registry is resolved at runtime.
             [[ "$imgref" == *'{{'* || "$imgref" == *'}}'* ]] && continue
             registry=$(echo "$imgref" | cut -d/ -f1)
-            # skip bare names (no dot or colon = implicit docker.io, handled by zot-docker)
-            grep -qE '[.:]' <<<"$registry" || continue
+            is_internal=0
             case "$registry" in
-              ghcr.io|quay.io|registry.fedoraproject.org|registry.k8s.io|cgr.dev|lscr.io|192.168.1.102|192.168.1.102:30500|192.168.1.102:30501|localhost) ;;
-              *) echo "FAIL: uncached registry '$registry' in $(echo "$line" | cut -d: -f1-2): $imgref"; FAIL=1 ;;
+              192.168.1.248:5000|192.168.1.249:5000|localhost) is_internal=1 ;;
             esac
-          done < <(grep -rnE '^[[:space:]]*(-[[:space:]]+)?image:' argo/ manifests/)
+            if ! grep -q 'registry-lint-ignore' <<<"$line"; then
+              # Only enforce allowlist on explicit registries (dot or colon)
+              if grep -qE '[.:]' <<<"$registry"; then
+                case "$registry" in
+                  ghcr.io|quay.io|docker.io|registry.fedoraproject.org|registry.k8s.io|cgr.dev|public.ecr.aws|lscr.io|192.168.1.248:5000|192.168.1.249:5000|localhost) ;;
+                  *) echo "FAIL: uncached registry '$registry' in $(echo "$line" | cut -d: -f1-2): $imgref"; FAIL=1 ;;
+                esac
+              fi
+            fi
+            if [[ "$is_internal" -eq 0 ]] && ! grep -q 'tag-lint-ignore' <<<"$line"; then
+              # Reject floating :latest / :latest-dev unless digest-pinned
+              if [[ "$imgref" != *"@sha256:"* ]] && [[ "$imgref" =~ :(latest|latest-dev)$ ]]; then
+                echo "FAIL: floating tag in $(echo "$line" | cut -d: -f1-2): $imgref (pin digest/version or add # tag-lint-ignore)"
+                FAIL=1
+              fi
+            fi
+          done < <(grep -rnE '^[[:space:]]*(-[[:space:]]+)?image:' clusters/exo-prime/)
           exit "$FAIL"
 
       - name: Setup Python
@@ -74,10 +90,10 @@ jobs:
       - name: Validate Python syntax
         run: find scripts tests -name '*.py' -print0 | xargs -0 python -m py_compile
 
-      - name: Semaphore topology check
+      - name: Run unit tests
         run: |
           python -m pip install --quiet pytest pyyaml
-          python -m pytest -q tests/unit/test_semaphore_topology.py
+          python -m pytest -q tests/unit/
 
       - name: Check pytest collection
         run: python -m pytest tests/ --collect-only -q 2>&1 | tail -5

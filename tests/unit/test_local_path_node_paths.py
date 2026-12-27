@@ -1,24 +1,15 @@
-"""Regression checks for node-local Local Path Provisioner storage mappings."""
+"""Regression checks for node-local storage bind mounts in Gen-2 Butane configs."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-import yaml
-
-
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG_PATH = ROOT / "manifests/local-path-config.yaml"
+BUTANE_DIR = ROOT / "clusters/exo-prime/butane"
 
 
-def test_local_path_uses_each_nodes_data_mount_without_a_default():
-    manifest = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    config = json.loads(manifest["data"]["config.json"])
-    node_paths = {entry["node"]: entry["paths"] for entry in config["nodePathMap"]}
-
-    assert node_paths == {
-        "ghost": ["/var/mnt/ghost-data/local-path"],
-        "exo-0": ["/var/mnt/exo0-data/local-path"],
-    }
-    assert "DEFAULT_PATH_FOR_NON_LISTED_NODES" not in node_paths
+def test_local_path_uses_each_nodes_data_mount():
+    for node in ("exo-prime", "exo-0", "exo-1"):
+        text = (BUTANE_DIR / f"{node}.bu").read_text(encoding="utf-8")
+        assert "/var/mnt/data/local-path" in text, f"{node}.bu missing /var/mnt/data/local-path"
+        assert "/var/lib/local-path-provisioner" in text, f"{node}.bu missing local-path-provisioner mount"

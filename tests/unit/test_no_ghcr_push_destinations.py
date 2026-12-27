@@ -22,11 +22,11 @@ def named_values(node):
 def test_push_destinations_never_default_to_ghcr():
     destinations = [
         (path.name, name, value)
-        for path in sorted((ROOT / "argo").rglob("*.yaml"))
+        for path in sorted((ROOT / "clusters/exo-prime/workflow-templates").rglob("*.yaml"))
         for doc in yaml.safe_load_all(path.read_text(encoding="utf-8"))
         for name, value in named_values(doc)
         if re.search(r"registry|dest", name, re.I)
     ]
-    assert destinations, "expected registry parameters in argo/"
+    assert destinations, "expected registry parameters in clusters/exo-prime/workflow-templates/"
     for entry in destinations:
         assert "ghcr.io" not in entry[2], entry

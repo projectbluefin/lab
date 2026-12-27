@@ -1,4 +1,4 @@
-"""Semaphore topology rules for argo/ (spec.parallelism is not inherited through templateRef)."""
+"""Semaphore topology rules for clusters/exo-prime/workflow-templates/."""
 
 from pathlib import Path
 
@@ -7,11 +7,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = {
     k: int(v)
-    for k, v in yaml.safe_load((ROOT / "manifests/workflow-semaphores.yaml").read_text())["data"].items()
+    for k, v in yaml.safe_load((ROOT / "clusters/exo-prime/infra/workflow-semaphores.yaml").read_text())["data"].items()
 }
 DOCS = [
     doc
-    for path in sorted((ROOT / "argo").rglob("*.yaml"))
+    for path in sorted((ROOT / "clusters/exo-prime/workflow-templates").rglob("*.yaml"))
     for doc in yaml.safe_load_all(path.read_text())
     if isinstance(doc, dict) and isinstance(doc.get("spec"), dict)
 ]

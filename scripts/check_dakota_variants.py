@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-DEFAULT_PATH = Path("argo/workflow-templates/dakota-build-pipeline.yaml")
+DEFAULT_PATH = Path("clusters/exo-prime/workflow-templates/dakota-build-pipeline.yaml")
 GATE = "{{inputs.parameters.variants}} == all"
 ENTRYPOINTS = ("build", "build-warmup")
 CORE = "build-core"

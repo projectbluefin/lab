@@ -4,7 +4,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTAINER_RUNNER = ROOT / "argo/workflow-templates/run-container-tests.yaml"
+CONTAINER_RUNNER = ROOT / "clusters/exo-prime/workflow-templates/run-container-tests.yaml"
 
 
 def _template(path, name):
@@ -26,7 +26,7 @@ def test_container_runner_uses_baked_runner_tools_without_dnf_bootstrap():
     runner = _template(CONTAINER_RUNNER, "run-container-tests")
     source = runner["script"]["source"]
 
-    assert runner["script"]["image"] == "ghcr.io/projectbluefin/arc-runner:latest"
+    assert runner["script"]["image"].startswith("192.168.1.248:5000/projectbluefin/arc-runner")
     assert "dnf install -y skopeo" not in source
     assert "dnf install -y git-core" not in source
     assert "--volume /opt/qa-wheels:/var/opt/qa-wheels:ro" in source
@@ -36,9 +36,7 @@ def test_container_runner_uses_baked_runner_tools_without_dnf_bootstrap():
     assert "--find-links /opt/qa-wheels" in source
     assert "falling back to the configured package index" in source
     container_text = CONTAINER_RUNNER.read_text(encoding="utf-8")
-    assert "kubernetes.io/hostname: ghost" in container_text
-    assert "path: /var/mnt/ghost-data/local-path" in container_text
-    assert "type: Directory" in container_text
+    assert "lab.projectbluefin.io/role: compute" in container_text
 
 
 def test_target_python_dependencies_remain_target_installs_with_load_bearing_pin():

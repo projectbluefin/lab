@@ -1,8 +1,8 @@
 # Lab — Agent Entry Point
 
 Internal lab for the owner's feature development before sending PRs upstream.
-Argo Workflows, ArgoCD, KubeVirt, and the manifests for the `ghost` + `exo-0`
-k3s cluster.
+Argo Workflows, ArgoCD, KubeVirt, and the manifests for the Gen-2
+`exo-prime` + `exo-0` + `exo-1` cluster (Bluefin Server + kubeadm + Cilium + USB4).
 
 ## Start here
 
@@ -15,18 +15,19 @@ k3s cluster.
 
 ## What this repo is
 
-Three purposes, all on the `ghost`<->`exo-0` USB4 link:
+Three purposes, all on the `exo-0`<->`exo-1` USB4 link (`exo-prime` control-plane):
 
 - **BuildStream build farm** — BuildGrid remote execution (bubblewrap workers on
-  every node) with Buildbarn CAS/action cache, BST pipelines (dakota,
-  bluefin-server), the Zot registry, and the dakota OCI pipeline that makes
+  the compute nodes) with Buildbarn CAS/action cache, BST pipelines (dakota,
+  bluefin-server), the Zot registries (writable `192.168.1.248:5000`, cache
+  `192.168.1.249:5000`), and the dakota OCI pipeline that makes
   `projectbluefin/dakota` (Dakota QA, boot tests, Zot candidate promotion).
 - **Local LLM inference** — llm-d (llama.cpp on Vulkan serving Qwen4 35B-A3B as
-  the `ornith` alias; each node keeps one model resident, router
-  `--models-max 1`: `exo-0` NodePort 30800, `ghost` 30801, OpenAI-compatible
-  `/v1`).
+  the `ornith` alias on `exo-0` and `exo-1`, OpenAI-compatible `/v1`).
 - **Distributed ffmpeg encoding** — plain Workflows from client tools
   (`tools/farm.py` in the video repos), plus `images/video-upscale`.
+
+All live GitOps manifests and WorkflowTemplates live under `clusters/exo-prime/`.
 
 Internal only: not Project Bluefin's public CI/QA. KubeStellar Console is the
 sole private cluster-administration UI.
@@ -55,7 +56,7 @@ just lint              # actionlint + argo lint + registry allowlist
   a full org-built ffmpeg.
 - Do not introduce Grafana or another general-purpose cluster-admin/dashboard
   framework alongside KubeStellar Console.
-- Treat the local `ghost` k3s topology as canonical; do not design lab
+- Treat the local `exo-prime` cluster topology as canonical; do not design lab
   automation around cloud or external multi-cluster assumptions.
 - Do not SSH into cluster nodes from a workstation; CLI access is via `just`,
   `argo`, and `kubectl`.

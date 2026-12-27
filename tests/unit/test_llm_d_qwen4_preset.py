@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _manifest(kind):
-    with (ROOT / "manifests/llm-d.yaml").open() as manifest:
+    with (ROOT / "clusters/exo-prime/infra/llm-d.yaml").open() as manifest:
         return next(doc for doc in yaml.safe_load_all(manifest) if doc["kind"] == kind)
 
 
@@ -52,7 +52,7 @@ def test_catalog_name_and_context_follow_the_preset():
     preset = _presets()["ornith"]
     config_map = next(
         doc
-        for doc in yaml.safe_load_all((ROOT / "manifests/contribute.yaml").read_text())
+        for doc in yaml.safe_load_all((ROOT / "clusters/exo-prime/infra/contribute.yaml").read_text())
         if doc["kind"] == "ConfigMap"
     )
     catalog = yaml.safe_load(config_map["data"]["models.yml"])
@@ -70,10 +70,10 @@ def test_launcher_defaults_to_the_reef_registration():
 def test_model_servers_pin_the_verified_build():
     deployments = {
         doc["metadata"]["name"]: doc
-        for doc in yaml.safe_load_all((ROOT / "manifests/llm-d.yaml").read_text())
+        for doc in yaml.safe_load_all((ROOT / "clusters/exo-prime/infra/llm-d.yaml").read_text())
         if doc["kind"] == "Deployment"
     }
-    assert set(deployments) == {"llm-d-exo-0", "llm-d-ghost"}
+    assert set(deployments) == {"llm-d-exo-0", "llm-d-exo-1"}
     for deployment in deployments.values():
         (container,) = deployment["spec"]["template"]["spec"]["containers"]
-        assert container["image"] == "192.168.1.102:30500/llama.cpp:server-vulkan-b13032"
+        assert container["image"] == "192.168.1.248:5000/llama.cpp:server-vulkan-b13032"

@@ -17,7 +17,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORTER = ROOT / "argo/workflow-templates/github-status-reporter.yaml"
+REPORTER = ROOT / "clusters/exo-prime/workflow-templates/github-status-reporter.yaml"
 MAX_DESCRIPTION = 140
 
 CURL_STUB = """#!/usr/bin/env bash

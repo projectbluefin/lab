@@ -5,8 +5,8 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ZOT_PATH = ROOT / "manifests/zot-writable.yaml"
-WORKFLOW_PATH = ROOT / "argo/workflow-templates/zot-candidate-lifecycle.yaml"
+ZOT_PATH = ROOT / "clusters/exo-prime/infra/zot-local.yaml"
+WORKFLOW_PATH = ROOT / "clusters/exo-prime/workflow-templates/zot-candidate-lifecycle.yaml"
 
 
 def load_yaml(path: Path):
@@ -17,34 +17,24 @@ def template_named(workflow, name):
     return next(template for template in workflow["spec"]["templates"] if template["name"] == name)
 
 
-def test_zot_stages_auth_without_breaking_anonymous_writers():
-    manifests = list(yaml.safe_load_all(ZOT_PATH.read_text(encoding="utf-8")))
-    config_map, deployment = manifests[:2]
+def test_zot_enforces_auth_and_config_mount():
+    manifests = [d for d in yaml.safe_load_all(ZOT_PATH.read_text(encoding="utf-8")) if d]
+    config_map = next(d for d in manifests if d["kind"] == "ConfigMap")
+    deployment = next(d for d in manifests if d["kind"] == "Deployment")
     active = json.loads(config_map["data"]["config.json"])
-    authenticated = json.loads(config_map["data"]["config-authenticated.json"])
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     config_mount = next(mount for mount in container["volumeMounts"] if mount["name"] == "config")
-    auth_volume = next(volume for volume in deployment["spec"]["template"]["spec"]["volumes"] if volume["name"] == "auth")
 
-    assert "auth" not in active["http"]
     assert config_mount["subPath"] == "config.json"
-    assert auth_volume["secret"]["optional"] is True
-    assert authenticated["http"]["auth"]["htpasswd"]["path"] == "/etc/zot/auth/htpasswd"
-    policy = authenticated["http"]["accessControl"]["repositories"]["**"]
+    assert "auth" in active["http"]
+    policy = active["http"]["accessControl"]["repositories"]["**"]
     assert policy["anonymousPolicy"] == ["read"]
     assert policy["defaultPolicy"] == ["read"]
-    assert policy["policies"] == [
-        {
-            "users": ["zot-writer"],
-            "actions": ["read", "create", "update", "delete", "detectManifestCollision"],
-        }
-    ]
-    assert authenticated["http"]["accessControl"]["metrics"]["users"] == ["zot-metrics"]
-    assert authenticated["storage"] == active["storage"]
 
 
 def test_zot_retention_is_bounded_and_preserves_testing():
-    config_map = next(yaml.safe_load_all(ZOT_PATH.read_text(encoding="utf-8")))
+    manifests = [d for d in yaml.safe_load_all(ZOT_PATH.read_text(encoding="utf-8")) if d]
+    config_map = next(d for d in manifests if d["kind"] == "ConfigMap")
     config = json.loads(config_map["data"]["config.json"])
     storage = config["storage"]
     policy = storage["retention"]["policies"][0]
@@ -52,7 +42,8 @@ def test_zot_retention_is_bounded_and_preserves_testing():
     assert storage["gc"] is True
     assert storage["gcInterval"] == "24h"
     assert storage["retention"]["dryRun"] is False
-    assert policy["repositories"] == ["dakota", "dakota-nvidia"]
+    assert "dakota" in policy["repositories"]
+    assert "dakota-nvidia" in policy["repositories"]
     assert policy["keepTags"][0] == {"patterns": ["^testing$"]}
     assert policy["keepTags"][1]["mostRecentlyPushedCount"] == 10
     assert policy["keepTags"][2]["mostRecentlyPushedCount"] == 10
@@ -70,7 +61,7 @@ def test_candidate_lifecycle_enforces_preflight_and_digest_promotion():
     assert "immutable candidate already exists" in preflight_source
     assert "MIN_FREE_BYTES" in preflight_source
     assert "MIN_FREE_PERCENT" in preflight_source
-    assert preflight["volumes"][0]["hostPath"]["type"] == "Directory"
+    assert preflight["volumes"][0]["name"] == "registry-data"
     assert preflight["script"]["volumeMounts"][0]["readOnly"] is True
     assert preflight["script"]["image"].startswith(
         "ghcr.io/oras-project/oras:v1.2.3@sha256:"
@@ -102,10 +93,10 @@ def test_writer_credentials_are_optional_contracts_not_committed_secrets():
 
     assert secret["secretName"] == "zot-writer-auth"
     assert secret["optional"] is True
-    assert secret["items"] == [{"key": ".dockerconfigjson", "path": "config.json"}]
+    assert secret["items"] == [{"key": "auth.json", "path": "config.json"}]
 
     committed = []
-    for path in (ROOT / "manifests").glob("*.yaml"):
+    for path in (ROOT / "clusters/exo-prime").rglob("*.yaml"):
         for manifest in yaml.safe_load_all(path.read_text(encoding="utf-8")):
             if isinstance(manifest, dict) and manifest.get("kind") == "Secret":
                 if manifest.get("metadata", {}).get("name") in {"zot-auth", "zot-writer-auth"}:

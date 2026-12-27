@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture(scope="module")
 def contributor():
-    with (ROOT / "manifests/contribute.yaml").open() as manifest:
+    with (ROOT / "clusters/exo-prime/infra/contribute.yaml").open() as manifest:
         resources = {doc["kind"]: doc for doc in yaml.safe_load_all(manifest)}
     return resources["StatefulSet"], resources["ConfigMap"]["data"]
 
@@ -22,7 +22,7 @@ def test_contributor_placement_and_session_identity(contributor):
     spec = stateful_set["spec"]
     pod = spec["template"]
     labels = {"app.kubernetes.io/name": "contribute"}
-    app = yaml.safe_load((ROOT / "argocd/infra-application.yaml").read_text())
+    app = yaml.safe_load((ROOT / "clusters/exo-prime/apps/lab-infra.yaml").read_text())
     assert any(rule.get("kind") == "StatefulSet"
                and rule.get("name") == stateful_set["metadata"]["name"]
                and rule.get("namespace") == stateful_set["metadata"]["namespace"]
@@ -35,9 +35,9 @@ def test_contributor_placement_and_session_identity(contributor):
     required_nodes = affinity["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
     (term,) = required_nodes["nodeSelectorTerms"]
     (node_selector,) = term["matchExpressions"]
-    assert node_selector["key"] == "kubernetes.io/hostname"
+    assert node_selector["key"] == "lab.projectbluefin.io/gpu-class"
     assert node_selector["operator"] == "In"
-    assert set(node_selector["values"]) == {"exo-0", "ghost"}
+    assert set(node_selector["values"]) == {"strix-halo"}
     (anti_affinity,) = affinity["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
     assert anti_affinity["topologyKey"] == "kubernetes.io/hostname"
     assert anti_affinity["labelSelector"]["matchLabels"] == labels
@@ -117,7 +117,7 @@ def seed_home(contributor, tmp_path):
 
 @pytest.mark.parametrize(("node", "endpoint"), [
     ("exo-0", "http://llm-d-exo-0.llm-d.svc.cluster.local:8000/v1"),
-    ("ghost", "http://llm-d-ghost.llm-d.svc.cluster.local:8000/v1"),
+    ("exo-1", "http://llm-d-exo-1.llm-d.svc.cluster.local:8000/v1"),
 ])
 def test_seed_writes_only_the_assigned_nodes_model(seed_home, node, endpoint):
     run, catalog, evidence = seed_home

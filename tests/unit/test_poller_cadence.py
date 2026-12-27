@@ -4,10 +4,14 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CRON_PATH = ROOT / "clusters/exo-prime/infra/cron-workflows.yaml"
 
 
-def load_manifest(name: str) -> dict:
-    return yaml.safe_load((ROOT / "manifests" / name).read_text(encoding="utf-8"))
+def load_cron(name: str) -> dict:
+    for doc in yaml.safe_load_all(CRON_PATH.read_text(encoding="utf-8")):
+        if doc and doc.get("metadata", {}).get("name") == name:
+            return doc
+    raise AssertionError(f"CronWorkflow {name!r} not found in {CRON_PATH}")
 
 
 def workflow_parameters(spec: dict) -> dict:
@@ -17,16 +21,15 @@ def workflow_parameters(spec: dict) -> dict:
     }
 
 
-def test_dakota_image_poller_keeps_freshness_checks_without_qa_fanout():
-    spec = load_manifest("image-poll-dakota.yaml")["spec"]
+def test_dakota_image_poller_is_suspended_while_qa_disabled():
+    spec = load_cron("image-poll-dakota")["spec"]
 
-    assert spec["suspend"] is False
-    assert spec["schedules"] == ["8/10 * * * *"]
+    assert spec["suspend"] is True
     assert workflow_parameters(spec)["run-qa"] == "false"
 
 
 def test_nightly_dakota_remains_the_daily_qa_path():
-    spec = load_manifest("nightly-dakota.yaml")["spec"]
+    spec = load_cron("nightly-dakota")["spec"]
 
     assert spec["suspend"] is False
     assert spec["schedules"] == ["0 3 * * *"]

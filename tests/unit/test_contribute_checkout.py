@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def checkout_script(tmp_path):
-    documents = yaml.safe_load_all((ROOT / "manifests/contribute.yaml").read_text())
+    documents = yaml.safe_load_all((ROOT / "clusters/exo-prime/infra/contribute.yaml").read_text())
     data = next(d["data"] for d in documents if d and d.get("kind") == "ConfigMap")
     assert "checkout.py" in data, "deterministic checkout asset is not implemented"
     script = tmp_path / "checkout.py"

@@ -14,7 +14,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG_MAP = ROOT / "manifests/buildstream-remote-cache-config.yaml"
+CONFIG_MAP = ROOT / "clusters/exo-prime/infra/buildstream-remote-cache-config.yaml"
 NO_RETRY_EXIT = 3
 
 # dakota-build-pipeline-wg4t7: the kernel configure check failed. BuildStream

@@ -21,12 +21,11 @@ default:
 
 # ── Bootstrap (run once) ─────────────────────────────────────────────────────
 
-# Deploy the ArgoCD Application that auto-syncs argo/workflow-templates from git (run once)
-# After this, template changes take effect on git push — no kubectl apply needed.
+# Deploy the ArgoCD Applications that auto-sync clusters/exo-prime/ from git (run once)
+# After this, manifest and template changes take effect on git push — no kubectl apply needed.
 setup-argocd:
-    kubectl apply -f argocd/application.yaml -n argocd
-    kubectl apply -f argocd/infra-application.yaml -n argocd
-    @echo "✓ ArgoCD Applications deployed — syncs templates and infra manifests automatically"
+    kubectl apply -f clusters/exo-prime/apps/ -n argocd
+    @echo "✓ ArgoCD Applications deployed — syncs clusters/exo-prime/ automatically"
 
 # ── Template management (GitOps — prefer git push over manual sync) ──────────
 
@@ -147,23 +146,12 @@ run-bluefin-server-build ref="main" repo="https://github.com/projectbluefin/serv
 
 # ── Validation ───────────────────────────────────────────────────────────────
 
-# Apply bootstrap WorkflowTemplates to the cluster (run once during initial setup)
-apply-bootstrap:
-    kubectl apply -f argo/bootstrap/ -n {{ argo_ns }}
-    @echo "✓ Bootstrap templates applied — run individual templates with: argo submit --from workflowtemplate/<name> -n argo --wait --log"
-
 # Lint all Argo YAML manifests.
 # WorkflowTemplates are linted together (--offline) so cross-file templateRef
 # references (e.g. dakota-commit-poller → dakota-build-pipeline) resolve without needing
 # the Argo server to have the new templates already synced.
 lint:
-    @echo "Linting argo/workflow-templates/ (offline, cross-file refs)..."
-    @argo lint --offline argo/workflow-templates/
-    @echo "✔ workflow-templates: no linting errors found!"
-    @echo "Linting argo/bootstrap/ (offline)..."
-    @argo lint --offline argo/bootstrap/
-    @echo "✔ bootstrap: no linting errors found!"
-    @echo "Linting clusters/exo-prime/workflow-templates/ (offline)..."
+    @echo "Linting clusters/exo-prime/workflow-templates/ (offline, cross-file refs)..."
     @argo lint --offline clusters/exo-prime/workflow-templates/
     @echo "✔ exo-prime workflow-templates: no linting errors found!"
     @echo "Checking semaphore topology..."

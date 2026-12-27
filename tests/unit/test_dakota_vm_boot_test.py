@@ -2,8 +2,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE_PATH = ROOT / "argo/workflow-templates/dakota-vm-boot-test.yaml"
-SEMAPHORES_PATH = ROOT / "manifests/workflow-semaphores.yaml"
+TEMPLATE_PATH = ROOT / "clusters/exo-prime/workflow-templates/dakota-vm-boot-test.yaml"
+SEMAPHORES_PATH = ROOT / "clusters/exo-prime/infra/workflow-semaphores.yaml"
 
 
 def test_dakota_vm_boot_test_template_structure():
@@ -17,7 +17,7 @@ def test_dakota_vm_boot_test_template_structure():
 
     params = {p["name"]: p.get("value") for p in spec.get("arguments", {}).get("parameters", [])}
     assert "image" in params
-    assert params["image"] == "192.168.1.102:30500/dakota:testing"
+    assert params["image"] == "192.168.1.248:5000/dakota:testing"
     assert "commands" in params
 
     templates = {t["name"]: t for t in spec.get("templates", [])}
@@ -34,7 +34,7 @@ def test_dakota_vm_boot_test_template_structure():
     assert ref.get("name") == "workflow-semaphores"
     assert ref.get("key") == "dakota-vm-boot"
 
-    # Semaphore exists in manifests/workflow-semaphores.yaml
+    # Semaphore exists in clusters/exo-prime/infra/workflow-semaphores.yaml
     sem_doc = yaml.safe_load(SEMAPHORES_PATH.read_text(encoding="utf-8"))
     assert "dakota-vm-boot" in sem_doc["data"]
     assert int(sem_doc["data"]["dakota-vm-boot"]) >= 1
@@ -54,11 +54,11 @@ def test_dakota_vm_boot_test_template_structure():
 
     # Volumes and mounts
     mounts = {m["name"]: m["mountPath"] for m in script.get("volumeMounts", [])}
-    assert mounts.get("dev") == "/dev"
+    assert mounts.get("kvm") == "/dev/kvm"
     assert mounts.get("work") == "/work"
 
     vols = {v["name"]: v for v in boot_test.get("volumes", [])}
-    assert "hostPath" in vols["dev"]
+    assert vols["kvm"]["hostPath"]["type"] == "CharDevice"
     assert "emptyDir" in vols["work"]
 
     # Script assertions

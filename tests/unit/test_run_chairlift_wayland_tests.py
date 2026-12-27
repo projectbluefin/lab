@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "argo/workflow-templates/run-chairlift-wayland-tests.yaml"
+TEMPLATE = ROOT / "clusters/exo-prime/workflow-templates/run-chairlift-wayland-tests.yaml"
 
 
 def _doc():
@@ -49,9 +49,9 @@ def test_parameters_are_the_lane_contract():
     assert defaults["image-tag"] == "testing"
 
 
-def test_runs_on_ghost_behind_the_container_qa_semaphore():
+def test_runs_on_compute_behind_the_container_qa_semaphore():
     template = _template()
-    assert template["nodeSelector"]["kubernetes.io/hostname"] == "ghost"
+    assert template["nodeSelector"]["lab.projectbluefin.io/role"] == "compute"
     keys = [s["configMapKeyRef"]["key"] for s in template["synchronization"]["semaphores"]]
     assert keys == ["ghost-container-qa"]
     assert template["activeDeadlineSeconds"] <= 7200

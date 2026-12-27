@@ -262,6 +262,9 @@ spec:
         - name: storage
           image: 192.168.1.248:5000/buildbarn/bb-storage@sha256:b911e1c08e8d670d32da607dc9d5f3ab4b496879ca63efd79f4c0d45d00564aa # 10acc76-pread (fsdk static 26.08.6)
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           args:
             - /config/storage.jsonnet
           ports:

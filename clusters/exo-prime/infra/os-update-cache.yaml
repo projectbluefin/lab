@@ -71,7 +71,7 @@ data:
         proxy_set_header Host ghcr.io;
         proxy_cache os_releases;
         proxy_cache_key "ghcr-token";
-        proxy_cache_valid 200 2m;
+        proxy_cache_valid 200 4m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
         proxy_cache_lock_age 180s;
@@ -87,7 +87,7 @@ data:
         proxy_set_header Host ghcr.io;
         proxy_cache os_releases;
         proxy_cache_key "ghcr-manifest-testing";
-        proxy_cache_valid 200 5m;
+        proxy_cache_valid 200 15m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
         proxy_cache_lock_age 180s;
@@ -122,7 +122,7 @@ data:
         proxy_set_header Host github.com;
         proxy_cache os_releases;
         proxy_cache_key "$uri";
-        proxy_cache_valid 200 5m;
+        proxy_cache_valid 200 15m;
         proxy_cache_valid 404 1m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
@@ -183,7 +183,7 @@ data:
         proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
         proxy_cache os_releases;
         proxy_cache_key "$uri";
-        proxy_cache_valid 200 5m;
+        proxy_cache_valid 200 15m;
         proxy_cache_valid 404 1m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
@@ -204,7 +204,7 @@ data:
         proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
         proxy_cache os_releases;
         proxy_cache_key "$uri";
-        proxy_cache_valid 200 5m;
+        proxy_cache_valid 200 15m;
         proxy_cache_valid 404 1m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
@@ -241,13 +241,14 @@ spec:
         app: os-update-cache
         app.kubernetes.io/part-of: lab
     spec:
+      serviceAccountName: local-registry
       automountServiceAccountToken: false
       priorityClassName: system-cluster-critical
       nodeSelector:
         lab.projectbluefin.io/role: control-plane
       containers:
         - name: nginx
-          image: docker.io/library/nginx:1.27-alpine
+          image: docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
           ports:
             - name: http
               containerPort: 8080

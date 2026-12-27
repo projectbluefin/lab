@@ -21,11 +21,13 @@ def workflow_parameters(spec: dict) -> dict:
     }
 
 
-def test_dakota_image_poller_is_suspended_while_qa_disabled():
-    spec = load_cron("image-poll-dakota")["spec"]
-
-    assert spec["suspend"] is True
-    assert workflow_parameters(spec)["run-qa"] == "false"
+def test_dakota_image_poller_removed():
+    names = {
+        doc.get("metadata", {}).get("name")
+        for doc in yaml.safe_load_all(CRON_PATH.read_text(encoding="utf-8"))
+        if doc
+    }
+    assert "image-poll-dakota" not in names
 
 
 def test_nightly_dakota_remains_the_daily_qa_path():

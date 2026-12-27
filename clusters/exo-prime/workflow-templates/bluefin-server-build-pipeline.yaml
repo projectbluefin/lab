@@ -75,6 +75,53 @@ spec:
             value: "{{workflow.parameters.repo}}"
           - name: registry
             value: "{{workflow.parameters.registry}}"
+      steps:
+        - - name: core
+            template: build-core
+            arguments:
+              parameters:
+                - name: ref
+                  value: "{{inputs.parameters.ref}}"
+                - name: repo
+                  value: "{{inputs.parameters.repo}}"
+                - name: registry
+                  value: "{{inputs.parameters.registry}}"
+
+    - name: build-warmup
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: bst-cache-warm
+      inputs:
+        parameters:
+          - name: ref
+            value: "{{workflow.parameters.ref}}"
+          - name: repo
+            value: "{{workflow.parameters.repo}}"
+          - name: registry
+            value: "{{workflow.parameters.registry}}"
+      steps:
+        - - name: core
+            template: build-core
+            arguments:
+              parameters:
+                - name: ref
+                  value: "{{inputs.parameters.ref}}"
+                - name: repo
+                  value: "{{inputs.parameters.repo}}"
+                - name: registry
+                  value: "{{inputs.parameters.registry}}"
+
+    - name: build-core
+      inputs:
+        parameters:
+          - name: ref
+            value: "{{workflow.parameters.ref}}"
+          - name: repo
+            value: "{{workflow.parameters.repo}}"
+          - name: registry
+            value: "{{workflow.parameters.registry}}"
       dag:
         tasks:
           - name: detect-build-mode
@@ -106,29 +153,3 @@ spec:
                   value: '{"containers":[{"name":"main","env":[{"name":"GITHUB_TOKEN","valueFrom":{"secretKeyRef":{"name":"github-token","key":"token","optional":true}}}],"volumeMounts":[{"name":"dev-keys","mountPath":"/dev-keys","readOnly":true}]}],"volumes":[{"name":"dev-keys","secret":{"secretName":"bluefin-server-dev-boot-keys","optional":true}}]}'
                 - name: upstream-cache
                   value: "https://cache.projectbluefin.io:11001"
-
-    - name: build-warmup
-      synchronization:
-        semaphores:
-          - configMapKeyRef:
-              name: workflow-semaphores
-              key: bst-cache-warm
-      inputs:
-        parameters:
-          - name: ref
-            value: "{{workflow.parameters.ref}}"
-          - name: repo
-            value: "{{workflow.parameters.repo}}"
-          - name: registry
-            value: "{{workflow.parameters.registry}}"
-      steps:
-        - - name: core
-            template: build
-            arguments:
-              parameters:
-                - name: ref
-                  value: "{{inputs.parameters.ref}}"
-                - name: repo
-                  value: "{{inputs.parameters.repo}}"
-                - name: registry
-                  value: "{{inputs.parameters.registry}}"

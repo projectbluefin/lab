@@ -9,6 +9,15 @@ metadata:
     app.kubernetes.io/part-of: lab
 ---
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: buildbarn
+  namespace: buildbarn
+  labels:
+    app.kubernetes.io/part-of: lab
+automountServiceAccountToken: false
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: buildbarn-config
@@ -212,6 +221,7 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9980"
     spec:
+      serviceAccountName: buildbarn
       terminationGracePeriodSeconds: 300
       automountServiceAccountToken: false
       nodeSelector:
@@ -317,7 +327,6 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -360,6 +369,7 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9980"
     spec:
+      serviceAccountName: buildbarn
       automountServiceAccountToken: false
       nodeSelector:
         lab.projectbluefin.io/usb4-mesh: exo-pair
@@ -372,7 +382,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: frontend
-          image: ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76
+          image: ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76@sha256:36201141f924865ddbea1bc518c4f98dd0dbb744181ef34f9f5e864d3dcf43f8
           args:
             - /config/frontend.jsonnet
           ports:
@@ -419,7 +429,6 @@ metadata:
   namespace: buildbarn
   annotations:
     argocd.argoproj.io/sync-wave: "2"
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -453,12 +462,13 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9980"
     spec:
+      serviceAccountName: buildbarn
       automountServiceAccountToken: false
       nodeSelector:
         lab.projectbluefin.io/usb4-mesh: exo-pair
       containers:
         - name: bb-remote-asset
-          image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e
+          image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e@sha256:4f769426c060c44d4df8079ab12bcedbf19ac194fd3c9f0d5be4c061a0b281d0
           args:
             - /config/remote-asset.jsonnet
           ports:

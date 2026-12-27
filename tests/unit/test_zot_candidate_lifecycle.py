@@ -59,10 +59,7 @@ def test_candidate_lifecycle_enforces_preflight_and_digest_promotion():
 
     assert "candidate-([0-9a-f]{40}|[0-9a-f]{64})" in preflight_source
     assert "immutable candidate already exists" in preflight_source
-    assert "MIN_FREE_BYTES" in preflight_source
-    assert "MIN_FREE_PERCENT" in preflight_source
-    assert preflight["volumes"][0]["name"] == "registry-data"
-    assert preflight["script"]["volumeMounts"][0]["readOnly"] is True
+    assert "registry-data" not in preflight_source
     assert preflight["script"]["image"].startswith(
         "ghcr.io/oras-project/oras:v1.2.3@sha256:"
     )

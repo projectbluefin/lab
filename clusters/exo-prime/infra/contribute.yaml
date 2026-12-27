@@ -13,6 +13,19 @@ metadata:
     app.kubernetes.io/part-of: lab
 ---
 apiVersion: v1
+kind: Service
+metadata:
+  name: contribute
+  namespace: contribute
+  labels:
+    app.kubernetes.io/name: contribute
+    app.kubernetes.io/part-of: lab
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: contribute
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: contribute-omp

@@ -12,6 +12,15 @@ metadata:
     pod-security.kubernetes.io/audit: baseline
 ---
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: local-registry
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+automountServiceAccountToken: false
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: zot-local-config
@@ -162,6 +171,7 @@ spec:
         app: registry
         app.kubernetes.io/part-of: lab
     spec:
+      serviceAccountName: local-registry
       automountServiceAccountToken: false
       priorityClassName: system-cluster-critical
       nodeSelector:

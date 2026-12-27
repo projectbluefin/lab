@@ -57,22 +57,13 @@ spec:
           - name: lane
           - name: repository
           - name: candidate-tag
-          - name: min-free-bytes
-            value: "21474836480"
-          - name: min-free-percent
-            value: "10"
       volumes:
-        - name: registry-data
-          emptyDir: {}
         - name: work
           emptyDir: {}
       script:
         image: ghcr.io/oras-project/oras:v1.2.3@sha256:63266a046d1cf5ebebb1461733ed7548148f122e0d422096e177cfa70b521cb1
         command: ["/bin/sh"]
         volumeMounts:
-          - name: registry-data
-            mountPath: /registry-data
-            readOnly: true
           - name: work
             mountPath: /work
         resources:
@@ -89,10 +80,6 @@ spec:
             value: "{{inputs.parameters.repository}}"
           - name: CANDIDATE_TAG
             value: "{{inputs.parameters.candidate-tag}}"
-          - name: MIN_FREE_BYTES
-            value: "{{inputs.parameters.min-free-bytes}}"
-          - name: MIN_FREE_PERCENT
-            value: "{{inputs.parameters.min-free-percent}}"
           - name: REGISTRY
             value: "192.168.1.248:5000"
         source: |
@@ -104,25 +91,6 @@ spec:
             { echo "ERROR: invalid repository '${REPOSITORY}'" >&2; exit 1; }
           printf '%s' "${CANDIDATE_TAG}" | grep -Eq '^candidate-([0-9a-f]{40}|[0-9a-f]{64})$' ||
             { echo "ERROR: candidate tag must be candidate-<40-or-64-lowercase-hex>" >&2; exit 1; }
-          printf '%s' "${MIN_FREE_BYTES}" | grep -Eq '^[0-9]+$' ||
-            { echo "ERROR: minimum free bytes must be an integer" >&2; exit 1; }
-          printf '%s' "${MIN_FREE_PERCENT}" | grep -Eq '^[0-9]+$' ||
-            { echo "ERROR: minimum free percent must be an integer" >&2; exit 1; }
-
-          set -- $(df -Pk /registry-data | awk 'NR == 2 {gsub("%", "", $5); print $2, $4, $5}')
-          CAPACITY_KIB="${1:-}"
-          AVAILABLE_KIB="${2:-}"
-          USED_PERCENT="${3:-}"
-          printf '%s %s %s' "${CAPACITY_KIB}" "${AVAILABLE_KIB}" "${USED_PERCENT}" |
-            grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' ||
-            { echo "ERROR: unable to read Zot filesystem capacity" >&2; exit 1; }
-          AVAILABLE_BYTES=$((AVAILABLE_KIB * 1024))
-          FREE_PERCENT=$((100 - USED_PERCENT))
-          if [ "${AVAILABLE_BYTES}" -lt "${MIN_FREE_BYTES}" ] ||
-             [ "${FREE_PERCENT}" -lt "${MIN_FREE_PERCENT}" ]; then
-            echo "ERROR: Zot storage pressure: available=${AVAILABLE_BYTES}B free=${FREE_PERCENT}%" >&2
-            exit 1
-          fi
 
           REF="${REGISTRY}/${REPOSITORY}:${CANDIDATE_TAG}"
           if /bin/oras manifest fetch --plain-http --descriptor "${REF}" >/dev/null 2>/work/inspect.err; then
@@ -135,7 +103,7 @@ spec:
             exit 1
           fi
 
-          echo "Candidate slot available for lane=${LANE}; Zot free=${FREE_PERCENT}% (${AVAILABLE_BYTES}B)" >&2
+          echo "Candidate slot available for lane=${LANE}: ${REF}" >&2
 
     - name: promote-candidate
       activeDeadlineSeconds: 1800

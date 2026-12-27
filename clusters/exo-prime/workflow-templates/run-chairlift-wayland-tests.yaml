@@ -459,8 +459,17 @@ spec:
             PULL_TLS_ARGS=(--tls-verify=false)
             ;;
         esac
-        DIGEST=$(timeout 120 skopeo inspect "${PULL_TLS_ARGS[@]}" --no-tags \
-          --format '{{.Digest}}' "docker://${ZOT_IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || true)
+        # Resolve the digest against the upstream registry directly (manifest
+        # only, kilobytes) so we never trigger a blocking full-image sync on
+        # zot-cache just to inspect a tag.
+        INSPECT_TLS_ARGS=()
+        case "${IMAGE_REPO%%/*}" in
+          192.168.1.248:*|192.168.1.249:*|localhost:*|127.0.0.1:*)
+            INSPECT_TLS_ARGS=(--tls-verify=false)
+            ;;
+        esac
+        DIGEST=$(timeout 120 skopeo inspect "${INSPECT_TLS_ARGS[@]}" --no-tags \
+          --format '{{.Digest}}' "docker://${IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || true)
         if [[ -n "${DIGEST}" ]]; then
           TARGET_IMAGE="${ZOT_IMAGE_REPO}@${DIGEST}"
         else
@@ -655,6 +664,13 @@ spec:
           qa_dependencies=("setuptools<81" qecore)
           pip_ok=false
           for attempt in 1 2 3; do
+            if python3 -m pip install "${pip_args[@]}" \
+                --no-index --find-links /var/opt/qa-wheels \
+                "${qa_dependencies[@]}" >/tmp/pip-install.log 2>&1; then
+              pip_ok=true
+              break
+            fi
+            echo "Local QA wheelhouse did not satisfy this target interpreter; falling back to the configured package index." >&2
             if python3 -m pip install "${pip_args[@]}" --find-links /var/opt/qa-wheels \
                 "${qa_dependencies[@]}" >/tmp/pip-install.log 2>&1; then
               pip_ok=true

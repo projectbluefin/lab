@@ -1,6 +1,6 @@
 # Gen-2 exo-prime CronWorkflows (consolidated from Gen-1 manifests/).
 # - orphan-pod-gc & orphan-vm-cleanup run on control-plane (no hostname pinning).
-# - image-poll-dakota is suspended while run-qa is false; nightly-dakota runs digest-gated daily QA.
+# - nightly-dakota runs digest-gated daily QA against local Zot.
 # - dakota-commit-poller & server-commit-poller stay suspended until the exo-0 <-> exo-1 USB4 link is up.
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
@@ -162,107 +162,6 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
-  name: image-poll-dakota
-  namespace: argo
-  labels:
-    app.kubernetes.io/part-of: lab
-    bluefin.io/trigger: digest-poll
-spec:
-  # Suspended while run-qa is "false" so it does not poll GHCR 24x/day for unread state.
-  suspend: true
-  schedules:
-    - "8 * * * *"
-  timezone: "UTC"
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 300
-  workflowSpec:
-    serviceAccountName: argo
-    podGC:
-      strategy: OnWorkflowCompletion
-    ttlStrategy:
-      secondsAfterSuccess: 3600
-      secondsAfterFailure: 86400
-    arguments:
-      parameters:
-        - name: image
-          value: "ghcr.io/projectbluefin/dakota"
-        - name: image-tag
-          value: "testing"
-        - name: state-key
-          value: "digest-dakota-testing"
-        - name: suites
-          value: "smoke"
-        - name: image-digest
-          value: ""
-        - name: run-qa
-          value: "false"
-        - name: variant
-          value: "dakota"
-        - name: testsuite-repo
-          value: "https://github.com/projectbluefin/testsuite"
-        - name: testsuite-branch
-          value: "main"
-        - name: branch
-          value: "main"
-    entrypoint: check-and-trigger
-    templates:
-      - name: check-and-trigger
-        dag:
-          tasks:
-            - name: check-digest
-              templateRef:
-                name: image-poller
-                template: poll-digest
-              arguments:
-                parameters:
-                  - name: image
-                    value: "{{workflow.parameters.image}}"
-                  - name: image-tag
-                    value: "{{workflow.parameters.image-tag}}"
-                  - name: state-key
-                    value: "{{workflow.parameters.state-key}}"
-            - name: run-pipeline
-              depends: "check-digest.Succeeded"
-              when: "{{tasks.check-digest.outputs.parameters.changed}} == true && {{workflow.parameters.run-qa}} == true"
-              templateRef:
-                name: dakota-qa-pipeline
-                template: pipeline
-              arguments:
-                parameters:
-                  - name: image
-                    value: "{{workflow.parameters.image}}"
-                  - name: image-tag
-                    value: "{{workflow.parameters.image-tag}}"
-                  - name: image-digest
-                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
-                  - name: suites
-                    value: "{{workflow.parameters.suites}}"
-                  - name: variant
-                    value: "{{workflow.parameters.variant}}"
-                  - name: branch
-                    value: "{{workflow.parameters.branch}}"
-                  - name: testsuite-branch
-                    value: "{{workflow.parameters.testsuite-branch}}"
-                  - name: testsuite-repo
-                    value: "{{workflow.parameters.testsuite-repo}}"
-            - name: update-digest
-              depends: "check-digest.Succeeded && (run-pipeline.Succeeded || run-pipeline.Skipped)"
-              when: "{{tasks.check-digest.outputs.parameters.changed}} == true"
-              templateRef:
-                name: image-poller
-                template: update-local
-              arguments:
-                parameters:
-                  - name: state-key
-                    value: "{{workflow.parameters.state-key}}"
-                  - name: remote-digest
-                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
-                  - name: expected-digest
-                    value: "{{tasks.check-digest.outputs.parameters.stored-digest}}"
----
-apiVersion: argoproj.io/v1alpha1
-kind: CronWorkflow
-metadata:
   name: nightly-dakota
   namespace: argo
   labels:
@@ -340,9 +239,7 @@ spec:
                     value: "https://github.com/projectbluefin/testsuite"
             - name: update-digest
               depends: "run-qa.Succeeded"
-              templateRef:
-                name: image-poller
-                template: update-local
+              template: update-local
               arguments:
                 parameters:
                   - name: state-key
@@ -351,6 +248,44 @@ spec:
                     value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
                   - name: expected-digest
                     value: "{{tasks.check-digest.outputs.parameters.stored-digest}}"
+      - name: update-local
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        inputs:
+          parameters:
+            - name: state-key
+            - name: remote-digest
+            - name: expected-digest
+        script:
+          image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          imagePullPolicy: IfNotPresent
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          source: |
+            set -euo pipefail
+            KEY="{{inputs.parameters.state-key}}"
+            REMOTE="{{inputs.parameters.remote-digest}}"
+            EXPECTED="{{inputs.parameters.expected-digest}}"
+            STORED=$(kubectl get configmap image-polling-digests -n argo \
+              -o jsonpath="{.data.${KEY}}" 2>/dev/null || true)
+
+            if [[ "${STORED}" != "${EXPECTED}" ]]; then
+              echo "State changed since check (expected '${EXPECTED}', found '${STORED}'); skipping stale write." >&2
+              exit 0
+            fi
+
+            echo "Persisting new digest for ${KEY}: ${REMOTE}" >&2
+            kubectl patch configmap image-polling-digests \
+              -n argo --type merge \
+              -p "{\"data\":{\"${KEY}\":\"${REMOTE}\"}}" 2>/dev/null \
+              || kubectl create configmap image-polling-digests \
+                   -n argo --from-literal="${KEY}=${REMOTE}"
       - name: check-local-digest
         nodeSelector:
           lab.projectbluefin.io/role: control-plane

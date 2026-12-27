@@ -19,6 +19,16 @@ metadata:
     pod-security.kubernetes.io/audit: baseline
 ---
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: llm-d
+  namespace: llm-d
+  labels:
+    app.kubernetes.io/name: llm-d
+    app.kubernetes.io/part-of: lab
+automountServiceAccountToken: false
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: llm-d-presets
@@ -100,6 +110,7 @@ metadata:
   namespace: llm-d
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/name: llm-d
     app.kubernetes.io/instance: exo-0
@@ -118,6 +129,8 @@ spec:
         app.kubernetes.io/name: llm-d
         app.kubernetes.io/instance: exo-0
     spec:
+      serviceAccountName: llm-d
+      automountServiceAccountToken: false
       priorityClassName: llm-d-preempt
       nodeSelector:
         kubernetes.io/hostname: exo-0
@@ -227,6 +240,7 @@ metadata:
   namespace: llm-d
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/name: llm-d
     app.kubernetes.io/instance: exo-1
@@ -245,6 +259,8 @@ spec:
         app.kubernetes.io/name: llm-d
         app.kubernetes.io/instance: exo-1
     spec:
+      serviceAccountName: llm-d
+      automountServiceAccountToken: false
       priorityClassName: llm-d-preempt
       nodeSelector:
         kubernetes.io/hostname: exo-1

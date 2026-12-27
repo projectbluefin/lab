@@ -30,12 +30,13 @@ def _hosts_toml_by_path(node: str) -> dict[str, str]:
 def test_registry_mirrors_prefer_zot_cache_and_fall_back_upstream():
     for node in ("exo-prime", "exo-0", "exo-1"):
         hosts = _hosts_toml_by_path(node)
+        primary_base = "http://127.0.0.1:30434/v2" if node == "exo-prime" else "http://10.99.0.5:30434/v2"
         for registry, namespace, upstream in EXPECTED_MIRRORS:
             path = f"/etc/containerd/certs.d/{registry}/hosts.toml"
             assert path in hosts, f"{node}.bu missing {path}"
             config = tomllib.loads(hosts[path])
             assert config["server"] == upstream
-            mirror = config["host"][f"http://10.99.0.5:30434/v2/{namespace}"]
+            mirror = config["host"][f"{primary_base}/{namespace}"]
             assert mirror["capabilities"] == ["pull", "resolve"]
             assert mirror["override_path"] is True
             lan_mirror = config["host"][f"http://192.168.1.249:5000/v2/{namespace}"]

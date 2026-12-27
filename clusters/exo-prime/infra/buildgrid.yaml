@@ -10,6 +10,15 @@ metadata:
     app.kubernetes.io/part-of: lab
 ---
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: buildgrid
+  namespace: buildgrid
+  labels:
+    app.kubernetes.io/part-of: lab
+automountServiceAccountToken: false
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: database
@@ -42,6 +51,7 @@ spec:
       labels:
         app: buildgrid-database
     spec:
+      serviceAccountName: buildgrid
       automountServiceAccountToken: false
       priorityClassName: workflow-controller
       nodeSelector:
@@ -307,6 +317,7 @@ spec:
         app: buildgrid-controller
         buildgrid-scheduler-client: "true"
     spec:
+      serviceAccountName: buildgrid
       automountServiceAccountToken: false
       priorityClassName: workflow-controller
       nodeSelector:
@@ -375,8 +386,6 @@ kind: Service
 metadata:
   name: controller
   namespace: buildgrid
-  annotations:
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -407,6 +416,7 @@ spec:
         app: buildgrid-bots
         buildgrid-scheduler-client: "true"
     spec:
+      serviceAccountName: buildgrid
       automountServiceAccountToken: false
       priorityClassName: workflow-controller
       nodeSelector:
@@ -475,8 +485,6 @@ kind: Service
 metadata:
   name: bots
   namespace: buildgrid
-  annotations:
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
 spec:
@@ -560,6 +568,7 @@ spec:
       labels:
         app: buildgrid-cas
     spec:
+      serviceAccountName: buildgrid
       automountServiceAccountToken: false
       priorityClassName: workflow-controller
       nodeSelector:
@@ -654,6 +663,7 @@ spec:
       labels:
         app: buildgrid-worker
     spec:
+      serviceAccountName: buildgrid
       automountServiceAccountToken: false
       priorityClassName: workflow-controller
       terminationGracePeriodSeconds: 120

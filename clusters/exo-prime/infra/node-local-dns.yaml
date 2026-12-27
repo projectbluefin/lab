@@ -30,8 +30,6 @@ kind: ServiceAccount
 metadata:
   name: node-local-dns
   namespace: kube-system
-  annotations:
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     k8s-app: node-local-dns
@@ -41,8 +39,6 @@ kind: ConfigMap
 metadata:
   name: node-local-dns
   namespace: kube-system
-  annotations:
-    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/part-of: lab
     k8s-app: node-local-dns
@@ -129,12 +125,16 @@ spec:
         - operator: Exists
       containers:
         - name: node-cache
-          image: registry.k8s.io/dns/k8s-dns-node-cache:1.25.0
+          image: registry.k8s.io/dns/k8s-dns-node-cache:1.25.0@sha256:c10362235fc2a5c4cd8f2c4cd4b79221026ba4f69005b1c640a6ba48410f7fa4
           args:
             - -localip
             - "169.254.20.10"
+            - -basecorefile
+            - /etc/coredns/Corefile.base
+            - -corefile
+            - /etc/coredns-out/Corefile
             - -conf
-            - /etc/Corefile
+            - /etc/coredns-out/Corefile
             - -upstreamsvc
             - kube-dns-upstream
             - -skipteardown=true
@@ -174,12 +174,19 @@ spec:
               memory: "256Mi"
           volumeMounts:
             - name: config-volume
-              mountPath: /etc/Corefile
-              subPath: Corefile
+              mountPath: /etc/coredns
+              readOnly: true
+            - name: corefile-out
+              mountPath: /etc/coredns-out
       volumes:
         - name: config-volume
           configMap:
             name: node-local-dns
+            items:
+              - key: Corefile
+                path: Corefile.base
+        - name: corefile-out
+          emptyDir: {}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumLocalRedirectPolicy

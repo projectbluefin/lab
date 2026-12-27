@@ -71,14 +71,6 @@ teardown:
     just delete-vms
     just delete-workflows
 
-# ── KubeStellar ──────────────────────────────────────────────────────────────
-
-# Verify the GitOps-managed KubeStellar platform and final smoke acceptance gate
-run-kubestellar-verify wec-name="exo-prime":
-    argo submit --from workflowtemplate/kubestellar-platform-verify \
-      -p wec-name="{{ wec-name }}" \
-      -n {{ argo_ns }} --wait --log
-
 # ── Dakota BST builds ────────────────────────────────────────────────────────
 
 # Run Dakota BST pipeline (default bluefin variant only; NVIDIA disabled)

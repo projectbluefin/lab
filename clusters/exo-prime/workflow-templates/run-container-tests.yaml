@@ -187,11 +187,20 @@ spec:
             PODMAN_PULL_TLS_ARGS=(--tls-verify=false)
             ;;
         esac
+        # Resolve the digest against the upstream registry directly (manifest
+        # only, kilobytes) so we never trigger a blocking full-image sync on
+        # zot-cache just to inspect a tag.
         if [[ -z "${IMAGE_DIGEST:-}" ]]; then
           DIGEST=""
-          if command -v skopeo >/dev/null 2>&1 && [[ "${ZOT_IMAGE_REPO}" != "${IMAGE_REPO}" ]]; then
-            DIGEST=$(timeout 120 skopeo inspect --tls-verify=false --no-tags \
-              --format '{{.Digest}}' "docker://${ZOT_IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || true)
+          INSPECT_TLS_ARGS=()
+          case "${IMAGE_REPO%%/*}" in
+            192.168.1.248:*|192.168.1.249:*|localhost:*|127.0.0.1:*)
+              INSPECT_TLS_ARGS=(--tls-verify=false)
+              ;;
+          esac
+          if command -v skopeo >/dev/null 2>&1; then
+            DIGEST=$(timeout 120 skopeo inspect "${INSPECT_TLS_ARGS[@]}" --no-tags \
+              --format '{{.Digest}}' "docker://${IMAGE_REPO}:${IMAGE_TAG}" 2>/dev/null || true)
           fi
           if [[ -z "${DIGEST:-}" ]]; then
             echo "Warning: could not resolve digest for ${IMAGE}; falling back to the tag." >&2

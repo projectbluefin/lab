@@ -78,3 +78,26 @@ def test_no_external_floating_latest_tags():
                 offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {imgref}")
 
     assert not offenders, "External floating :latest/:latest-dev tags found:\n" + "\n".join(offenders)
+
+
+def test_workflow_templates_comply_with_admission_hostpath_guardrails():
+    allowed = {
+        "/dev/fuse": "CharDevice",
+        "/dev/kvm": "CharDevice",
+        "/run/udev": "Directory",
+    }
+    offenders = []
+    for path in sorted((EXO_PRIME / "workflow-templates").glob("*.yaml")):
+        for doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+            if not isinstance(doc, dict):
+                continue
+            for tmpl in (doc.get("spec") or {}).get("templates") or []:
+                for vol in tmpl.get("volumes") or []:
+                    hp = vol.get("hostPath")
+                    if not hp:
+                        continue
+                    hp_path = hp.get("path")
+                    hp_type = hp.get("type")
+                    if hp_path not in allowed or (hp_type and hp_type != allowed[hp_path]):
+                        offenders.append(f"{path.name}/{tmpl['name']}/{vol['name']}: {hp}")
+    assert not offenders, "Disallowed hostPath volumes in workflow-templates:\n" + "\n".join(offenders)

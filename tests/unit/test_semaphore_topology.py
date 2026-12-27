@@ -44,3 +44,23 @@ def test_fanout_parallelism_stays_under_semaphore_limit():
                     f"{wf}/{template['name']} fans out to {key} without parallelism < {LIMITS[key]}"
                 )
     assert checked, "expected at least one semaphore fan-out (dakota-qa-pipeline)"
+
+
+def test_warmup_templates_do_not_acquire_bst_build_semaphore():
+    by_wf = {}
+    for wf, t in TEMPLATES:
+        by_wf.setdefault(wf, {})[t["name"]] = t
+
+    for wf in ("dakota-build-pipeline", "bluefin-server-build-pipeline"):
+        templates = by_wf[wf]
+        warmup = templates["build-warmup"]
+        warmup_keys = [r["key"] for r in refs(warmup.get("synchronization"))]
+        assert warmup_keys == ["bst-cache-warm"], f"{wf}/build-warmup holds {warmup_keys}"
+        calls = [s.get("template") for g in warmup.get("steps") or [] for s in g if s.get("template")]
+        calls += [t.get("template") for t in (warmup.get("dag") or {}).get("tasks") or [] if t.get("template")]
+        assert calls, f"{wf}/build-warmup calls no local template"
+        for target in calls:
+            target_keys = [r["key"] for r in refs(templates[target].get("synchronization"))]
+            assert "bst-build" not in target_keys, (
+                f"{wf}/build-warmup calls {target} which also holds bst-build"
+            )

@@ -134,9 +134,13 @@ def test_buildstream_config_tuned_for_fast_builds():
 
 
 def test_bst_build_re_uses_config_fetchers_and_hardlink_checkout():
-    text = (ROOT / "clusters/exo-prime/workflow-templates/bst-build-re.yaml").read_text(encoding="utf-8")
-    assert "--fetchers" not in text
-    assert "--hardlinks" in text
+    raw = (ROOT / "clusters/exo-prime/workflow-templates/bst-build-re.yaml").read_text(encoding="utf-8")
+    assert "--fetchers" not in raw
+    assert "--hardlinks" in raw
+    doc = yaml.safe_load(raw)
+    tmpl = next(t for t in doc["spec"]["templates"] if t["name"] == "build")
+    publish = next(c for c in tmpl["containerSet"]["containers"] if c["name"] == "publish")
+    assert publish["securityContext"]["runAsUser"] == 0
 
 
 def test_bst_build_re_upstream_cache_heredoc_renders_valid_yaml(tmp_path):

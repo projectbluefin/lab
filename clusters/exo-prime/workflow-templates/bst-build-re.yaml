@@ -413,6 +413,9 @@ spec:
           - name: publish
             dependencies: [main]
             image: ghcr.io/projectbluefin/skopeo:26.08@sha256:b1913c50f02fb9d4088896b5c26a277a670fe6da71167bff8b5d9fbfee739e45 # 26.08.6
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
             command: [skopeo]
             # The lab Zot NodePort (192.168.1.248:5000) is a node IP, which
             # routes over 2.5GbE. Its in-cluster Service is pod-to-pod, which

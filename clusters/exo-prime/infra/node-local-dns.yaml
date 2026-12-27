@@ -1,6 +1,30 @@
 # NodeLocal DNSCache deployed in pod network namespace with Cilium Local Redirect
 # Policy (LRP) steering kube-dns (10.96.0.10:53) to the node-local cache.
 # Requires enable-local-redirect-policy: "true" in kube-system/cilium-config.
+# Upstream queries go to kube-dns-upstream (10.96.0.11) so the LRP on kube-dns
+# (10.96.0.10:53) never intercepts node-local-dns's own forwarding.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-dns-upstream
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/part-of: lab
+    k8s-app: kube-dns-upstream
+spec:
+  clusterIP: 10.96.0.11
+  selector:
+    k8s-app: kube-dns
+  ports:
+    - name: dns
+      port: 53
+      protocol: UDP
+      targetPort: 53
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+      targetPort: 53
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -29,7 +53,7 @@ data:
       reload
       loop
       bind 0.0.0.0
-      forward . 10.96.0.10 {
+      forward . 10.96.0.11 {
         force_tcp
       }
       prometheus :9253
@@ -41,7 +65,7 @@ data:
       reload
       loop
       bind 0.0.0.0
-      forward . 10.96.0.10 {
+      forward . 10.96.0.11 {
         force_tcp
       }
       prometheus :9253
@@ -52,7 +76,7 @@ data:
       reload
       loop
       bind 0.0.0.0
-      forward . 10.96.0.10 {
+      forward . 10.96.0.11 {
         force_tcp
       }
       prometheus :9253
@@ -103,7 +127,7 @@ spec:
             - -conf
             - /etc/Corefile
             - -upstreamsvc
-            - kube-dns
+            - kube-dns-upstream
             - -skipteardown=true
             - -setupinterface=false
             - -setupiptables=false

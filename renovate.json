@@ -1,6 +1,47 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "local>projectbluefin/renovate-config"
+    "local>projectbluefin/renovate-config",
+    ":dependencyDashboard"
+  ],
+  "minimumReleaseAge": "5 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "internalChecksFilter": "strict",
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^clusters/exo-prime/.+\\.yaml$/"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Private LAN Zot registries are unreachable from GitHub Actions Renovate runners",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "/^192\\.168\\.1\\.24[89]:5000\\//"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Group first-party fsdk-containers updates into one atomic PR without soak delay",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "/^ghcr\\.io/projectbluefin/(lab-runner|skopeo|static)$/"
+      ],
+      "groupName": "fsdk-containers",
+      "minimumReleaseAge": null,
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "Hold schema-sensitive and GPU-sensitive cluster components for manual review",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "/^ghcr\\.io/buildbarn\\//",
+        "ghcr.io/ggml-org/llama.cpp",
+        "/^quay\\.io/kubevirt\\//"
+      ],
+      "automerge": false
+    }
   ]
 }

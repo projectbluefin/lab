@@ -91,13 +91,13 @@ storage:
           MTUBytes=9000
           TCPSegmentationOffload=false
     # shortcut: split by PCI Path= once exo-1 adds the second USB4 link
-    - path: /etc/systemd/network/10-thunderbolt0.network
+    - path: /etc/systemd/network/10-thunderbolt-exo1.network
       mode: 0644
       overwrite: true
       contents:
         inline: |
           [Match]
-          Name=thunderbolt0
+          Path=pci-0000:c5:00.6
 
           [Link]
           MTUBytes=9000
@@ -130,6 +130,48 @@ storage:
           To=10.244.2.0/24
           Table=40
           Priority=5209
+    - path: /etc/systemd/network/10-thunderbolt-prime.network
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Match]
+          Path=pci-0000:c5:00.5
+
+          [Link]
+          MTUBytes=9000
+          RequiredForOnline=no
+
+          [Network]
+          Address=10.99.0.6/30
+          IPv6AcceptRA=no
+          LinkLocalAddressing=no
+
+          [Route]
+          Destination=10.244.0.0/24
+          Gateway=10.99.0.5
+          Table=40
+
+          [RoutingPolicyRule]
+          DestinationPort=53
+          Table=main
+          Priority=5208
+
+          [RoutingPolicyRule]
+          SourcePort=53
+          Table=main
+          Priority=5208
+
+          [RoutingPolicyRule]
+          To=10.244.0.0/24
+          Table=40
+          Priority=5209
+    - path: /etc/udev/rules.d/60-usb4-nhi-power.rules
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x0c0340", ATTR{power/control}="on"
     - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
       mode: 0644
       overwrite: true

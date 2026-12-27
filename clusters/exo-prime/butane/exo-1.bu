@@ -129,6 +129,33 @@ storage:
           To=10.244.1.0/24
           Table=40
           Priority=5209
+
+          # 2-hop transit routes to exo-prime via exo-0 over USB4
+          [Route]
+          Destination=10.244.0.0/24
+          Gateway=10.99.0.1
+          Table=40
+
+          [Route]
+          Destination=10.99.0.4/30
+          Gateway=10.99.0.1
+          Table=40
+
+          [RoutingPolicyRule]
+          To=10.244.0.0/24
+          Table=40
+          Priority=5209
+
+          [RoutingPolicyRule]
+          To=10.99.0.4/30
+          Table=40
+          Priority=5209
+    - path: /etc/udev/rules.d/60-usb4-nhi-power.rules
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x0c0340", ATTR{power/control}="on"
     - path: /etc/systemd/system/kubelet.service.d/90-kubelet.conf
       mode: 0644
       overwrite: true

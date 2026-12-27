@@ -23,7 +23,24 @@ data:
         "rootDirectory": "/var/lib/registry",
         "gc": true,
         "gcDelay": "2h",
-        "gcInterval": "24h"
+        "gcInterval": "24h",
+        "retention": {
+          "dryRun": false,
+          "delay": "24h",
+          "policies": [
+            {
+              "repositories": ["**"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              "keepTags": [
+                {
+                  "mostRecentlyPulledCount": 5,
+                  "pulledWithin": "720h"
+                }
+              ]
+            }
+          ]
+        }
       },
       "http": {
         "address": "0.0.0.0",
@@ -50,6 +67,7 @@ data:
                 { "prefix": "actions/*", "destination": "/ghcr" },
                 { "prefix": "buildbarn/*", "destination": "/ghcr" },
                 { "prefix": "containers/*", "destination": "/ghcr" },
+                { "prefix": "dexidp/*", "destination": "/ghcr" },
                 { "prefix": "frostyard/*", "destination": "/ghcr" },
                 { "prefix": "ggml-org/*", "destination": "/ghcr" },
                 { "prefix": "jrottenberg/*", "destination": "/ghcr" },
@@ -58,6 +76,7 @@ data:
                 { "prefix": "oras-project/*", "destination": "/ghcr" },
                 { "prefix": "project-zot/*", "destination": "/ghcr" },
                 { "prefix": "projectbluefin/*", "destination": "/ghcr" },
+                { "prefix": "stakater/*", "destination": "/ghcr" },
                 { "prefix": "ublue-os/*", "destination": "/ghcr" }
               ]
             },
@@ -118,11 +137,17 @@ data:
               "maxRetries": 1,
               "retryDelay": "2m",
               "content": [
+                { "prefix": "coredns/*", "destination": "/k8s" },
+                { "prefix": "dns/*", "destination": "/k8s" },
+                { "prefix": "etcd", "destination": "/k8s" },
                 { "prefix": "kube-apiserver", "destination": "/k8s" },
                 { "prefix": "kube-controller-manager", "destination": "/k8s" },
+                { "prefix": "kube-proxy", "destination": "/k8s" },
+                { "prefix": "kube-scheduler", "destination": "/k8s" },
                 { "prefix": "metrics-server/*", "destination": "/k8s" },
                 { "prefix": "nfd/*", "destination": "/k8s" },
-                { "prefix": "pause", "destination": "/k8s" }
+                { "prefix": "pause", "destination": "/k8s" },
+                { "prefix": "sig-storage/*", "destination": "/k8s" }
               ]
             },
             {
@@ -188,7 +213,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "1"
+        lab.projectbluefin.io/config-version: "2"
       labels:
         app: zot-cache
         app.kubernetes.io/part-of: lab
@@ -247,4 +272,5 @@ spec:
     - name: http
       port: 5000
       targetPort: 5000
+      nodePort: 30434
       protocol: TCP

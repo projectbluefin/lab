@@ -1,0 +1,301 @@
+# Pull-through HTTP cache for Bluefin Server OS updates (GitHub Releases + GHCR
+# testing tag resolution) on exo-prime. Exposed via NodePort 30880 so cluster
+# nodes reach it over USB4 (http://10.99.0.5:30880).
+# Zero background polling: first node warms cache on demand, subsequent nodes
+# hit local NVMe. proxy_cache_lock coalesces concurrent misses.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: os-update-cache-data
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: os-update-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: os-update-cache-config
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: os-update-cache
+data:
+  default.conf: |
+    proxy_cache_path /var/cache/nginx/releases levels=1:2 keys_zone=os_releases:32m max_size=40g inactive=30d use_temp_path=off;
+
+    server {
+      listen 8080;
+      server_name _;
+
+      resolver 10.96.0.10 valid=300s ipv6=off;
+      proxy_max_temp_file_size 2048m;
+      proxy_read_timeout 300s;
+      proxy_connect_timeout 15s;
+      recursive_error_pages on;
+
+      location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+      }
+
+      location = /ghcr/token {
+        proxy_pass https://ghcr.io/token?scope=repository:projectbluefin/bluefin-server:pull;
+        proxy_ssl_server_name on;
+        proxy_set_header Host ghcr.io;
+        proxy_cache os_releases;
+        proxy_cache_key "ghcr-token";
+        proxy_cache_valid 200 5m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location = /ghcr/v2/projectbluefin/bluefin-server/manifests/testing {
+        proxy_pass https://ghcr.io/v2/projectbluefin/bluefin-server/manifests/testing;
+        proxy_ssl_server_name on;
+        proxy_set_header Host ghcr.io;
+        proxy_cache os_releases;
+        proxy_cache_key "ghcr-manifest-testing";
+        proxy_cache_valid 200 5m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location ~ ^/releases/download/(v[0-9A-Za-z._-]+)/(.*)$ {
+        proxy_pass https://github.com/projectbluefin/server/releases/download/$1/$2;
+        proxy_ssl_server_name on;
+        proxy_set_header Host github.com;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location ~ ^/releases/latest/download/(SHA256SUMS(\.gpg)?)$ {
+        proxy_pass https://github.com/projectbluefin/server/releases/latest/download/$1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host github.com;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 5m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect_short;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location ~ ^/releases/latest/download/(.+)$ {
+        proxy_pass https://github.com/projectbluefin/server/releases/latest/download/$1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host github.com;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location @follow_redirect {
+        set $redirect_url $upstream_http_location;
+        proxy_ssl_server_name on;
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect_2;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass $redirect_url;
+      }
+
+      location @follow_redirect_2 {
+        set $redirect_url $upstream_http_location;
+        proxy_ssl_server_name on;
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass $redirect_url;
+      }
+
+      location @follow_redirect_short {
+        set $redirect_url $upstream_http_location;
+        proxy_ssl_server_name on;
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 5m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect_short_2;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass $redirect_url;
+      }
+
+      location @follow_redirect_short_2 {
+        set $redirect_url $upstream_http_location;
+        proxy_ssl_server_name on;
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_ignore_headers Set-Cookie Cache-Control Expires X-Accel-Expires;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 5m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass $redirect_url;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: os-update-cache
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: os-update-cache
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: os-update-cache
+  template:
+    metadata:
+      annotations:
+        lab.projectbluefin.io/config-version: "1"
+      labels:
+        app: os-update-cache
+        app.kubernetes.io/part-of: lab
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-cluster-critical
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      containers:
+        - name: nginx
+          image: docker.io/library/nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+            - name: cache
+              mountPath: /var/cache/nginx
+      volumes:
+        - name: config
+          configMap:
+            name: os-update-cache-config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: os-update-cache-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: os-update-cache
+  namespace: local-registry
+  labels:
+    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/component: os-update-cache
+spec:
+  type: NodePort
+  selector:
+    app: os-update-cache
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30880
+      protocol: TCP

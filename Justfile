@@ -11,8 +11,6 @@ import "docs/skills/hive-contribute/contribute.just"
 #   - Workflow submission and monitoring: use these just targets (argo/kubectl CLI).
 #   - These recipes are the canonical interface for all routine lifecycle operations.
 #   - Agents use these recipes or call argo/kubectl directly. No MCP required.
-#   - ssh jorge@ghost is permitted for OS-level tasks only (k3s restart, systemd, brew).
-#   - No recipe SSHes to ghost; do NOT add workstation SSH hops.
 #   - Cluster bootstrap (setup-argocd) runs once from workstation.
 
 argo_ns   := "argo"
@@ -34,14 +32,16 @@ setup-argocd:
 
 # Force ArgoCD to sync now instead of waiting for the next poll interval
 argocd-sync:
-    argocd app sync testing-lab testing-lab-infra --timeout 120
-    argocd app wait testing-lab --health --timeout 120
-    argocd app wait testing-lab-infra --health --timeout 120
+    argocd app sync homelab-root lab-infra lab-workflows --timeout 120
+    argocd app wait homelab-root --health --timeout 120
+    argocd app wait lab-infra --health --timeout 120
+    argocd app wait lab-workflows --health --timeout 120
 
 # Show ArgoCD sync status for the test suite
 argocd-status:
-    argocd app get testing-lab
-    argocd app get testing-lab-infra
+    argocd app get homelab-root
+    argocd app get lab-infra
+    argocd app get lab-workflows
 
 # ── Observation ─────────────────────────────────────────────────────────────
 
@@ -75,7 +75,7 @@ teardown:
 # ── KubeStellar ──────────────────────────────────────────────────────────────
 
 # Verify the GitOps-managed KubeStellar platform and final smoke acceptance gate
-run-kubestellar-verify wec-name="ghost":
+run-kubestellar-verify wec-name="exo-prime":
     argo submit --from workflowtemplate/kubestellar-platform-verify \
       -p wec-name="{{ wec-name }}" \
       -n {{ argo_ns }} --wait --log
@@ -114,15 +114,15 @@ run-dakota-qa branch="main" variant="dakota":
 # image with explicit image/variant overrides.
 run-dakota-container-qa image-tag="testing" variant="dakota":
     argo submit --from workflowtemplate/dakota-container-qa-pipeline \
-      -p image=192.168.1.102:30500/{{ variant }} \
+      -p image=192.168.1.248:5000/{{ variant }} \
       -p image-tag={{ image-tag }} \
       -p variant={{ variant }} \
       -n {{ argo_ns }} --watch
 
 # Run Dakota VM boot test in an ephemeral privileged pod.
 # Usage: just run-dakota-vm-boot
-# Usage: just run-dakota-vm-boot image="192.168.1.102:30500/dakota:pr-1577-gvisor"
-run-dakota-vm-boot image="192.168.1.102:30500/dakota:testing":
+# Usage: just run-dakota-vm-boot image="192.168.1.248:5000/dakota:pr-1577-gvisor"
+run-dakota-vm-boot image="192.168.1.248:5000/dakota:testing":
     argo submit --from workflowtemplate/dakota-vm-boot-test \
       -p image={{ image }} \
       -n {{ argo_ns }} --watch
@@ -167,7 +167,7 @@ lint:
     @argo lint --offline clusters/exo-prime/workflow-templates/
     @echo "✔ exo-prime workflow-templates: no linting errors found!"
     @echo "Checking semaphore topology..."
-    @python3 -m pytest -q tests/unit/test_semaphore_topology.py
+    @PY=$(python3 -c 'import pytest' 2>/dev/null && echo python3 || echo /usr/bin/python3); "$PY" -m pytest -q tests/unit/test_semaphore_topology.py
     @echo "Checking dakota build variants stay narrowable..."
     @python3 scripts/check_dakota_variants.py
     @echo "✓ All manifests valid"

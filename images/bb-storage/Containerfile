@@ -25,15 +25,15 @@
 FROM ghcr.io/projectbluefin/lab-runner@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a AS build
 USER 0
 
-ARG BAZEL_VERSION=9.3.3
-ARG BAZEL_SHA=24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334
+ARG BAZEL_VERSION=9.1.0
+ARG BAZEL_SHA=a667454f3f4f8878df8199136b82c199f6ada8477b337fae3b1ef854f01e4e2f
 RUN curl -sSfL -o /usr/bin/bazel \
       "https://github.com/bazelbuild/bazel/releases/download/${BAZEL_VERSION}/bazel-${BAZEL_VERSION}-linux-x86_64" && \
     echo "${BAZEL_SHA}  /usr/bin/bazel" | sha256sum -c - && \
     chmod +x /usr/bin/bazel
 
-# The commit behind ghcr.io/buildbarn/bb-storage:20261223T153852Z-0a23ec3.
-ARG BB_STORAGE_COMMIT=0a23ec3805c33cf0b3f99d452199a1fb40c14e7d
+# The commit behind ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76.
+ARG BB_STORAGE_COMMIT=10acc76a8295d86f64baa8485c8e616bce0d53ca
 COPY pread-large-reads.patch /src/
 RUN git clone https://github.com/buildbarn/bb-storage.git /src/bb-storage && \
     cd /src/bb-storage && \

@@ -168,17 +168,13 @@ data:
     {
       contentAddressableStorage: {
         grpc: {
-          client: {
-            address: 'frontend.buildbarn.svc.cluster.local:8980',
-          },
+          address: 'frontend.buildbarn.svc.cluster.local:8980',
         },
       },
       assetCache: {
         actionCache: {
           grpc: {
-            client: {
-              address: 'frontend.buildbarn.svc.cluster.local:8980',
-            },
+            address: 'frontend.buildbarn.svc.cluster.local:8980',
           },
         },
       },
@@ -264,7 +260,7 @@ spec:
               name: ac
       containers:
         - name: storage
-          image: 192.168.1.248:5000/buildbarn/bb-storage@sha256:5487f76637aa45ca09c0453d8e67582c13c1087334e32222ac5120d93155aba5 # 0a23ec3-pread
+          image: 192.168.1.248:5000/buildbarn/bb-storage@sha256:b911e1c08e8d670d32da607dc9d5f3ab4b496879ca63efd79f4c0d45d00564aa # 10acc76-pread (fsdk static 26.08.6)
           imagePullPolicy: IfNotPresent
           args:
             - /config/storage.jsonnet
@@ -389,7 +385,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: frontend
-          image: ghcr.io/buildbarn/bb-storage:20261223T153852Z-0a23ec3@sha256:c87d160eccc2f2cbae1c2b50b6bd6bd2c84ad425628fb2c19b3a565b5394a970
+          image: ghcr.io/buildbarn/bb-storage:20260609T094425Z-10acc76@sha256:36201141f924865ddbea1bc518c4f98dd0dbb744181ef34f9f5e864d3dcf43f8
           args:
             - /config/frontend.jsonnet
           ports:
@@ -475,7 +471,7 @@ spec:
         lab.projectbluefin.io/usb4-mesh: exo-pair
       containers:
         - name: bb-remote-asset
-          image: ghcr.io/buildbarn/bb-remote-asset:20261223T203619Z-bc07d59@sha256:8fb1f09d6a2036de1dd419996f0c85668f12766de4d0d13a3cb1b4f408036e70
+          image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e@sha256:4f769426c060c44d4df8079ab12bcedbf19ac194fd3c9f0d5be4c061a0b281d0
           args:
             - /config/remote-asset.jsonnet
           ports:

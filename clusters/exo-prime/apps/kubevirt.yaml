@@ -43,8 +43,16 @@ spec:
         - Sidecar
   infra:
     nodePlacement:
-      nodeSelector:
-        lab.projectbluefin.io/role: control-plane
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: lab.projectbluefin.io/role
+                    operator: In
+                    values:
+                      - control-plane
   workloads:
     nodePlacement:
       nodeSelector:

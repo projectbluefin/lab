@@ -299,6 +299,21 @@ Cluster-specific traps that cost real time:
   loads `uinput`.
 - **MetalLB VIPs:** use `metadata.annotations["metallb.io/loadBalancerIPs"]` instead
   of deprecated `spec.loadBalancerIP`.
+- **`systemd-pcrlock` PCR 1 drift triggers `kured` reboot loops.** If firmware
+  config changes after install, `systemd-pcrlock-make-policy.service` fails
+  `systemd-boot-check-no-failures.service`, so `bluefin-boot-deadline` touches
+  `/run/reboot-required` 15m after boot and flags `kured`. On unencrypted nodes
+  (confirm no `/etc/crypttab` / LUKS binding first), rebuild with
+  `/usr/lib/systemd/systemd-pcrlock remove-policy && /usr/lib/systemd/systemd-pcrlock make-policy --location=770`,
+  restart `systemd-pcrlock-make-policy.service` and
+  `systemd-boot-check-no-failures.service`, start `boot-complete.target`, and
+  remove `/run/reboot-required`.
+- **Soft-pin KubeVirt `infra.nodePlacement` and bound `kured` drains.** On a
+  single control-plane cluster, hard `infra.nodePlacement.nodeSelector` deadlocks
+  `kured` drains against `virt-api-pdb` / `virt-controller-pdb` (`minAvailable: 1`).
+  Use `preferredDuringSchedulingIgnoredDuringExecution` for `infra.nodePlacement`
+  (leaving `workloads` pinned to `compute`) and set `--drain-timeout` +
+  `--lock-ttl` on `kube-system/ds/kured`.
 
 ## Key references
 

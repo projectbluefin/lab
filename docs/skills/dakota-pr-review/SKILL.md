@@ -1,101 +1,33 @@
 ---
 name: dakota-pr-review
 description: >
-  Review Dakota pull requests through the lab-backed workflow: dispatch the Dakota
-  QA run, keep maintainer decisions tied to fresh evidence, and hand off a clear
-  operator summary. Use when a Dakota PR needs lab validation or triage.
-metadata:
-  context7-sources:
-    - /argoproj/argo-workflows
-    - /websites/github_en_actions
+  Reviewing, building, QA-testing, repairing, and merging
+  projectbluefin/dakota PRs using the exo-prime lab pipelines.
 ---
 
-# Dakota PR Review — lab Skill
+# Dakota PR Review Loop
 
-## When to Use
+Pipelines:
+[`dakota-build-pipeline.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-build-pipeline.yaml),
+[`dakota-qa-pipeline.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-qa-pipeline.yaml),
+[`dakota-container-qa-pipeline.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-container-qa-pipeline.yaml),
+[`dakota-vm-boot-test.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-vm-boot-test.yaml),
+[`dakota-pr-batch-pipeline.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-pr-batch-pipeline.yaml).
+Images publish to `192.168.1.248:5000/dakota:<tag>`.
 
-- Reviewing a PR in `projectbluefin/dakota`
-- Deciding whether a Dakota PR is mergeable from the lab side
-- Triaging a Dakota PR that failed, stalled, or never got a lab run
-
-## When NOT to Use
-
-- Reviewing non-Dakota repositories → `ci-tooling.md` or `argo-workflows.md`
-- Merging a PR directly without a linked lab run
-- Reworking the Dakota build pipeline itself → `argo-workflows.md`
-
----
-
-## Core Process
-
-Dakota PR review is a lab-backed admission process. GitHub Actions status is advisory when the repository's known CI path is broken; the lab result is the merge gate for this workflow.
-
-1. Confirm the PR number, target branch, head SHA, and that it is still open and mergeable.
-2. Do not treat `pr/needs-review`, `automerge`, or `chore/deps` labels as approval. Verify maintainer approval when the repository policy requires it.
-3. Build the exact PR head SHA with `dakota-build-pipeline` in distributed (`re`) mode. Use the live WorkflowTemplate parameters; do not guess them.
-4. Test the resulting image with `dakota-container-qa-pipeline` (image smoke checks) and, when the image supports it, `dakota-qa-pipeline`/`run-container-tests` for the full containerized BDD/GUI suites. When runtime, virtualization, or kernel evidence is required (e.g. gVisor `runsc`, `krun`/`libkrun` microVMs, filesystem drivers), run `just run-dakota-vm-boot image="<image>"` (`dakota-vm-boot-test`).
-5. Let the `bst-build` semaphore (two lanes) admit builds. Two PR builds may run at once; submit no more than that and let the next PR wait for a free lane.
-6. Capture Argo workflow names, exact SHAs, build mode, test result, and failure logs. A pass must be tied to the same commit that will be merged.
-7. If build and E2E pass, recheck the PR head and mergeability, then merge directly.
-8. If lab validation fails, do not merge. Classify infrastructure failures separately from source/test failures and rerun only after the blocker is fixed.
-
-## Merge Policy
-
-- The lab is authoritative for this operator flow when Dakota GHA checks are known to fail for unrelated CI reasons.
-- Direct merge is allowed only after the exact PR SHA has a successful distributed build and successful required lab E2E/smoke coverage.
-- Merge the current head only; if the PR changes after testing, discard the evidence and rerun.
-- Do not merge a PR with an unresolved source/test failure, a stale result, or an infrastructure run that never reached the test phase.
-- Keep no more active Dakota builds than `bst-build` lanes (two); QA workflows may run concurrently only when they do not contend for the BST build semaphore.
-
-## Operator Flow
-
-1. List open Dakota PRs and group them by base branch; process oldest/queue-ready first.
-2. For each PR, inspect the current head SHA and changed paths, then dispatch the distributed build from the exact branch/ref.
-3. Wait for `dakota-build-pipeline` to complete. A parent workflow marked successful with failed child nodes is not a clean pass; inspect the node summary and logs.
-4. Run `dakota-container-qa-pipeline` against the built local registry image. Run the full `dakota-qa-pipeline` suites when the PR needs GUI/BDD coverage. For kernel, runtime, or virtualization validation, run `just run-dakota-vm-boot image="192.168.1.102:30500/dakota:<tag>"` (`dakota-vm-boot-test`).
-5. Record pass/fail evidence and stop on infrastructure failures such as BuildBarn storage/DNS or BuildGrid worker loss; recover the lab before retrying.
-6. On a clean pass, re-read the PR head SHA, confirm it remains mergeable, and merge directly.
-7. After merge, verify the merge commit and watch the next build/publish workflow; do not report success merely because the merge API accepted the operation.
-
-## Repair Loop
-
-When lab validation exposes a fixable issue in the PR itself, repair the PR instead of merely reporting failure:
-
-1. Confirm the failure is caused by the PR and is within its stated scope; do not absorb unrelated cleanup.
-2. Check out the PR branch, make the smallest source fix, and add or update a regression test when practical.
-3. Run the lightest local checks first, then push the fix to the PR branch with a clear commit message. Never force-push or rewrite contributor history.
-4. Re-read the PR head SHA after the push and rerun the distributed build from that new SHA.
-5. Run the image smoke and required E2E suites against the rebuilt image. Old lab evidence is invalid after a PR change.
-6. If the repaired PR passes, merge the PR directly using the fresh head SHA; if it fails, leave it open with the exact source/test blocker.
-7. Record the repair, test workflow names, and merge result in the operator handoff; do not post duplicate status comments when the PR UI already shows the state.
-
-A repair is appropriate for a localized build recipe, element, workflow, or test defect that the PR is clearly responsible for. Stop and ask for human direction for design changes, security-sensitive changes, cross-repo API changes, or fixes that expand the PR's purpose.
-
-## Known Lab Lessons
-
-- A Dakota image may have an empty OCI `Cmd`. `run-container-tests` must pass `/sbin/init` explicitly after the image reference or crun fails before systemd starts.
-- Buildbarn storage DNS errors and BuildGrid controller/worker disappearance are infrastructure failures, not PR failures. Confirm Buildbarn storage StatefulSet pods and frontends, BuildGrid controller/database/worker pods, and the `bst-build` semaphore before retrying.
-- A successful Argo parent can hide failed child build nodes. Read the node summary and logs.
-
-## Red Flags
-
-- Triggering GitHub Actions on upstream `projectbluefin/dakota` (such as opening PRs or adding the `build` label) to produce or test images instead of using the lab's `just run-bst-build` / Argo path
-- Submitting lab builds without pinning the exact commit SHA when testing local or branch changes
-- Workflow fails before the Dakota tests run
-- No linked Dakota workflow for a PR that is otherwise ready to merge
-- Workflow logs contain authenticated command lines, token-bearing variables, or unredacted API output
-- A routine Renovate label is treated as maintainer approval
-- Operator report lacks evidence or a workflow link
-- PR is merged while the latest lab run is still failing or missing
-
-## Verification
-
-- [ ] Requested lab test images built via lab `just run-bst-build` / Argo workflow, not upstream GHA
-- [ ] Exact PR/branch head SHA was pinned and verified in the workflow arguments
-- [ ] PR head SHA, base branch, mergeability, and approval state were verified
-- [ ] Distributed `dakota-build-pipeline` passed for the exact PR SHA
-- [ ] Dakota smoke/E2E workflow passed for the resulting image
-- [ ] BuildBarn and Argo child nodes were checked; no hidden failed nodes remain
-- [ ] Workflow logs were checked for secret redaction before linking them
-- [ ] If the PR was repaired, the fix was pushed to the PR branch and tested from its new head SHA
-- [ ] If merged, the post-merge workflow was checked
+1. **Pin exact PR head SHA:** run `just run-bst-build <ref> https://github.com/projectbluefin/dakota.git <all|default> <commit-sha>`.
+   Never add the upstream GHA `build` label to produce test images; the lab
+   distributed RE build + QA is authoritative when upstream GHA is broken.
+2. **Inspect child nodes, not just parent status:** `dakota-build-pipeline`
+   marks non-blocking variants `continueOn`, so a `Succeeded` parent can hide
+   failed variant builds.
+3. **Separate infra blockers from PR defects:** BuildGrid/Buildbarn/USB4
+   failures are lab blockers — repair the lab before judging the PR.
+4. **Run QA against the built image:** `just run-dakota-qa` (container-only
+   suites) and `just run-dakota-vm-boot image="192.168.1.248:5000/dakota:<tag>"`
+   when runtime/kernel evidence is needed.
+5. **Scoped repair loop:** fix localized element/build/test defects directly
+   on the PR branch without force-pushing, then rebuild and re-test the new
+   SHA. Stop for design, security, or cross-repo changes.
+6. **Merge gate:** require a fresh green RE build + QA on the current head SHA.
+   Never treat `automerge` or `chore/deps` labels as maintainer approval.

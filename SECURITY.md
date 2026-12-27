@@ -1,33 +1,29 @@
 # Security Posture (Homelab)
 
-This is a single-tenant homelab. The trade-offs below are intentional and
-accepted for this environment. They are documented here so future agents can
-distinguish deliberate decisions from oversights.
+Single-tenant internal LAN lab. Controls below are enforced in code; accepted
+trade-offs are listed so agents distinguish deliberate choices from bugs.
 
-## Accepted trade-offs
+## Enforced Controls
 
-| Trade-off | Risk accepted | Production fix |
-|---|---|---|
-| Workflow pods run as `runAsUser: 0` | Required for disk image manipulation (losetup, mount, chown) | Rootless podman with user namespaces; separate privileged step with minimal scope |
-| No NetworkPolicy in `argo` namespace | Workflow pods can reach all cluster services | Restrict egress to argo-server + ghost node IPs; deny inter-pod lateral movement |
-| Mutable image tags (`:latest`, `:latest-dev`) | Silent upstream breakage if image changes incompatibly | Pin to digest; add a nightly digest-update workflow |
-| `argo-server` ClusterRole | Broad cluster-wide read access for workflow submission | Namespace-scoped RBAC scoped to `argo` |
-| `selinux=0` in BLS boot entries | SELinux disabled on test VMs — reduces isolation | Accept for test VMs; production VMs should have SELinux enforcing |
-| NodePort 32746 on LAN | Argo API reachable on the lab subnet without TLS | TLS termination + token rotation; restrict to specific agent IPs |
-| `StrictHostKeyChecking=no` in SSH opts | MITM possible if a VM IP is reused for a different host | Acceptable on isolated homelab VLAN; use known_hosts in production |
+- **Admission guardrails** ([`clusters/exo-prime/infra/admission-policies.yaml`](clusters/exo-prime/infra/admission-policies.yaml)):
+  denies `hostPID`, `hostIPC`, hostname pinning, unauthorized `hostPath` (only
+  `/dev/fuse`, `/dev/kvm`, `/run/udev`), missing `ephemeral-storage` req/limits
+  on build/storage pods, and compute/GPU workloads on `exo-prime`.
+- **Scoped RBAC**: [`argo-rbac.yaml`](clusters/exo-prime/infra/argo-rbac.yaml),
+  [`mcp-lab-rbac.yaml`](clusters/exo-prime/infra/mcp-lab-rbac.yaml) (no Secret reads).
+- **Registry auth**: Zot writable (`192.168.1.248:5000`) uses htpasswd
+  (`local-registry/zot-auth`) with anonymous reads ([`zot-local.yaml`](clusters/exo-prime/infra/zot-local.yaml)).
+- **Image hygiene**: CI ([`.github/workflows/lint.yaml`](.github/workflows/lint.yaml))
+  and [`tests/unit/test_exo_prime_invariants.py`](tests/unit/test_exo_prime_invariants.py)
+  ban external floating `:latest` / `:latest-dev` tags and uncached registries.
+- **Ingress TLS**: Envoy Gateway (`192.168.1.246`) terminates HTTPS for
+  `argo.home.arpa`, `kubestellar.home.arpa`, and `mcp.home.arpa`.
 
-## What is NOT a concern in this environment
+## Accepted Homelab Trade-offs
 
-- **Multi-tenancy**: single user, internal lab
-- **Data sensitivity**: test VMs contain no production data or secrets
-- **Compliance scope**: no PCI, HIPAA, or SOC2 requirements
-- **Internet exposure**: NodePort 32746 is LAN-only, not internet-facing
-
-## What WOULD change before production use
-
-1. Replace `runAsUser: 0` with a purpose-built privileged init container (min scope)
-2. Add NetworkPolicy: deny all → allow only required paths
-3. Pin all image tags to digests and automate rotation
-4. TLS on argo-server with cert-manager
-5. Namespace-scoped RBAC replacing ClusterRole
-6. Remove `selinux=0` from BLS entries; enforce SELinux on all VMs
+| Trade-off | Reason / Mitigation |
+|---|---|
+| Privileged pods (`buildgrid-worker`, `dakota-vm-boot-test`, `run-container-tests`, `bootc-migrate-e2e`) | Required for bubblewrap, nested Podman/systemd, and KVM; bounded by `admission-policies.yaml` and `role=compute` |
+| No default-deny `NetworkPolicy` in `argo` | Single-tenant lab; `buildgrid` Postgres is restricted by `database-controller-only` |
+| `mcp-lan-http` NodePort `32767` | LAN-only access for `kubernetes-mcp-server` |
+| `StrictHostKeyChecking=no` in ephemeral test VM SSH | Isolated test VMs destroyed after each run |

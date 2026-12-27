@@ -1,20 +1,19 @@
 # Contributing
 
-## What this repo is
-`lab` is the owner's internal lab: k3s, Argo Workflows, ArgoCD, KubeVirt, and supporting manifests for the BuildStream build farm, local LLM inference, and distributed ffmpeg encoding.
+`lab` is the owner's internal Gen-2 cluster (`exo-prime`, `exo-0`, `exo-1` —
+Bluefin Server + kubeadm + Cilium + USB4) for BuildStream builds, local LLM
+inference, and distributed ffmpeg encoding.
 
 ## Prerequisites
-- `kubectl`
-- `argocd` CLI
-- access to the test cluster, or a local QEMU/KubeVirt setup you can validate against
-- familiarity with the GitOps flow in `/AGENTS.md`
+- `kubectl`, `argo`, `argocd`, `just`
+- Familiarity with [`AGENTS.md`](AGENTS.md)
 
-## Development workflow
-- Read `/AGENTS.md` and `/docs/reference/agent-cheatsheet.md` first
-- Make infra changes in `argo/workflow-templates/`, `manifests/`, or `argocd/`
-- Validate locally with:
+## Workflow
+- Edit manifests under `clusters/exo-prime/{apps,butane,infra,workflow-templates}/`
+- Validate locally:
 ```bash
 just lint
+pytest tests/unit/
 actionlint .github/workflows/*.yml .github/workflows/*.yaml
 ```
-- Commit to `main`; ArgoCD reconciles from `main`
+- Commit straight to `main`; Argo CD reconciles `clusters/exo-prime/` (`timeout.reconciliation: 3600s` — use `just argocd-sync` when you need it immediately).

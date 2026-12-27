@@ -61,7 +61,7 @@ def test_candidate_lifecycle_enforces_preflight_and_digest_promotion():
     assert "immutable candidate already exists" in preflight_source
     assert "registry-data" not in preflight_source
     assert preflight["script"]["image"].startswith(
-        "ghcr.io/oras-project/oras:v1.2.3@sha256:"
+        "ghcr.io/projectbluefin/lab-runner@sha256:"
     )
     assert "if ((" not in preflight_source
 
@@ -72,7 +72,7 @@ def test_candidate_lifecycle_enforces_preflight_and_digest_promotion():
     assert "/bin/oras attach" in promotion_source
     assert "/bin/oras discover" in promotion_source
     assert promotion["script"]["image"].startswith(
-        "ghcr.io/oras-project/oras:v1.2.3@sha256:"
+        "ghcr.io/projectbluefin/lab-runner@sha256:"
     )
     assert "application/vnd.projectbluefin.lab.promotion-evidence.v1+json" in str(
         workflow["metadata"]["annotations"]

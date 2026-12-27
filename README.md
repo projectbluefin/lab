@@ -1,93 +1,66 @@
 # Lab
 
-GitOps Bluefin Server + kubeadm + Cilium cluster on `exo-prime` + `exo-0` + `exo-1`, built on CNCF projects.
+GitOps Bluefin Server + kubeadm + Cilium cluster on `exo-prime`, `exo-0`, and
+`exo-1`, built on CNCF tooling. See [`AGENTS.md`](AGENTS.md) for policy and
+[`docs/README.md`](docs/README.md) for the documentation index.
 
 ## Purpose
 
-Internal lab for feature development before sending PRs upstream. Three purposes,
-all built on the 40 Gbps point-to-point USB4 link between `exo-0` and `exo-1`
-(`10.99.0.0/30`), with `exo-prime` as control-plane.
-Clients on the LAN submit work as Argo Workflows.
-
-| Purpose | What runs | USB4 role | Status |
-|---|---|---|---|
-| **BuildStream build farm** | BuildGrid remote execution (`buildgrid` ns) with Buildbarn CAS/action cache (`buildbarn` ns), plus the dakota OCI pipeline: `dakota-build-pipeline` / `bluefin-server-build-pipeline` execute on BuildGrid, publish to the Zot registry (`192.168.1.248:5000`), run Dakota QA and boot tests, and promote Zot candidates. Makes `projectbluefin/dakota`. | Hard admission gate: remote-execution actions and CAS transfers run pod-to-pod over the link; no Ethernet or local fallback. | Live |
-| **Local LLM inference** | llama.cpp on Vulkan (`clusters/exo-prime/infra/llm-d.yaml`): `exo-0` and `exo-1` serve Qwen4 35B-A3B as `ornith` (OpenAI-compatible `/v1`). | Carries client and in-cluster traffic to the model servers. | Live |
-| **Distributed ffmpeg encoding** | Plain Workflows from client tools (`tools/farm.py` in the video repos): frame-grid segments, parallel ffmpeg, `concat -c copy` join, ffprobe verify. | Chunk exchange between the compute nodes' pods. | Live per node; cross-node chunking over USB4 not built yet |
+| Purpose | Stack | USB4 role |
+|---|---|---|
+| **BuildStream build farm** | BuildGrid RE (`buildgrid`) + Buildbarn CAS/AC/remote-asset (`buildbarn`) + Zot (`192.168.1.248:5000`, cache `192.168.1.249:5000`) | Hard admission gate over `exo-0`<->`exo-1` (`10.99.0.0/30`) |
+| **Local LLM inference** | `llm-d` (`llama.cpp` Vulkan, Qwen4 35B-A3B as `ornith`) on `exo-0` and `exo-1` | East-west traffic to model servers |
+| **Distributed ffmpeg encoding** | Plain Workflows from video repos + [`images/video-upscale/`](images/video-upscale/) | Chunk exchange between compute nodes |
 
 ## Stack
 
 | Layer | Project | Role |
 |---|---|---|
-| OS & Kubernetes | Bluefin Server + kubeadm + Cilium | Local 3-node cluster |
-| VM workloads | [KubeVirt](https://kubevirt.io) | Ephemeral boot-test VMs (`bluefin-server-boot-test`) |
-| CI/CD | [Argo Workflows](https://argoproj.github.io/argo-workflows/) | DAG pipeline orchestration |
-| GitOps | [Argo CD](https://argo-cd.readthedocs.io) | Declarative cluster state from git |
-| Control plane | [KubeStellar](https://kubestellar.io) | WDS/ITS control plane for the local lab |
-| Administration | [KubeStellar Console](https://github.com/kubestellar/console) | Sole private cluster-admin and single-pane UI |
+| OS & Kubernetes | Bluefin Server 26.09.2 + kubeadm + Cilium | 3-node cluster |
+| Ingress / LB | Envoy Gateway + MetalLB (`192.168.1.246–.250`) | Gateway `*.home.arpa` + registry VIPs |
+| VM workloads | [KubeVirt](https://kubevirt.io) `v1.8.2` | Ephemeral boot-test VMs |
+| CI/CD | [Argo Workflows](https://argoproj.github.io/argo-workflows/) | Pipeline orchestration |
+| GitOps | [Argo CD](https://argo-cd.readthedocs.io) | Reconciles `clusters/exo-prime/` |
+| Administration | [KubeStellar Console](https://github.com/kubestellar/console) | Sole private cluster-admin UI (`https://kubestellar.home.arpa`) |
 
-## Cluster Topology
+## Topology
 
-| Host | Role | LAN IP |
-|---|---|---|
-| `exo-prime` | Control-plane | `192.168.1.104` |
-| `exo-0` | Compute worker (USB4 mesh `exo-pair`) | `192.168.1.103` |
-| `exo-1` | Compute worker (USB4 mesh `exo-pair`) | `192.168.1.102` |
+| Node | Role | LAN IP | USB4 |
+|---|---|---|---|
+| `exo-prime` | Control-plane | `192.168.1.104` | `10.99.0.5/30` ↔ `exo-0` |
+| `exo-0` | Compute (`exo-pair`, `strix-halo`) | `192.168.1.103` | `10.99.0.1/30` ↔ `exo-1`, `10.99.0.6/30` ↔ `exo-prime` |
+| `exo-1` | Compute (`exo-pair`, `strix-halo`) | `192.168.1.102` | `10.99.0.2/30` ↔ `exo-0` |
 
-| Namespace | Purpose |
-|---|---|
-| `argo` | Argo Workflows |
-| `argocd` | ArgoCD controller |
-| `buildgrid` | BuildGrid remote execution (controller, bots, CAS front, Postgres, workers) |
-| `buildbarn` | Buildbarn CAS, action cache, and remote asset (storage only) |
-| `llm-d` | Local LLM inference (llama.cpp on Vulkan) |
-| `local-registry` | Zot writable registry (`192.168.1.248:5000`) + pull-through cache (`192.168.1.249:5000`) |
+## GitOps Apps
 
-## GitOps Model
+`homelab-root` (bootstrapped by `exo-prime.bu`) reconciles `clusters/exo-prime/apps/`:
 
-| Application | Syncs path | Namespace |
-|---|---|---|
-| `lab-workflows` | `clusters/exo-prime/workflow-templates/` | argo |
-| `lab-infra` | `clusters/exo-prime/infra/` | argo (+ others) |
+| App | Wave | Source | Namespace |
+|---|---|---|---|
+| `kubevirt` | 1 | `kubevirt/kubevirt` `v1.8.2` | `kubevirt` |
+| `node-feature-discovery` | 3 | `node-feature-discovery` `0.19.0` | `node-feature-discovery` |
+| `lab-infra` | 5 | `clusters/exo-prime/infra/` | `kube-system` (+ resource ns) |
+| `lab-workflows` | 6 | `clusters/exo-prime/workflow-templates/` | `argo` |
 
-1. Edit `clusters/exo-prime/workflow-templates/` or `clusters/exo-prime/infra/` → push to `main` → ArgoCD reconciles.
-2. **Never** `kubectl apply` or `argo create workflow-template` for tracked resources — ArgoCD overwrites them.
+Never `kubectl apply` resources owned by these Applications.
 
-## Getting Started
+## Quickstart
 
-See [docs/ops/bootstrap.md](/docs/ops/bootstrap.md) for full setup.
+See [`Justfile`](Justfile) and [`docs/ops/bootstrap.md`](docs/ops/bootstrap.md):
 
 ```bash
-just setup-argocd                 # once
-just argocd-sync
-just run-bst-build                # dakota BST build on BuildGrid
-just run-dakota-qa                # Dakota QA
-just run-bluefin-server-build     # bluefin-server BST build
-just run-zot-promotion ...        # promote a Zot candidate
+just argocd-status
+just run-bst-build
+just run-dakota-qa
+just run-bluefin-server-build
 just list-workflows
 ```
 
-## Key Design Decisions
-
-**No persistent VMs** — boot-test VMs are ephemeral and destroyed via `onExit`;
-`just list-vms` shows zero VMs when no boot test is running.
-
-**API-only operator model** — cluster reads and mutations go through the
-`just` wrappers or `argo`/`kubectl`. No SSH to cluster nodes.
-
-**One administration pane** — KubeStellar Console. No Grafana or parallel
-dashboard framework.
-
-**WorkflowTemplate over inline DAG** — reusable pipeline logic lives in
-`clusters/exo-prime/workflow-templates/`; ArgoCD owns the template lifecycle.
-
 ## Documentation Map
 
-| Doc | Purpose |
-|---|---|
-| [AGENTS.md](AGENTS.md) | Agent entry point |
-| [docs/reference/workflow-reference.md](/docs/reference/workflow-reference.md) | WorkflowTemplate submit interface and reference |
-| [docs/ops/bootstrap.md](/docs/ops/bootstrap.md) | Replicate this lab from scratch |
-| [docs/ops/RUNBOOK.md](/docs/ops/RUNBOOK.md) | Architecture + failure modes |
-| [docs/reference/agent-cheatsheet.md](/docs/reference/agent-cheatsheet.md) | Command reference |
-| [docs/ops/lab-operations.md](/docs/ops/lab-operations.md) | Operator procedures |
+- [`AGENTS.md`](AGENTS.md) — entry point & boundaries
+- [`docs/README.md`](docs/README.md) — full doc index
+- [`docs/ops/RUNBOOK.md`](docs/ops/RUNBOOK.md) — topology, endpoints & durable ops
+- [`docs/ops/bootstrap.md`](docs/ops/bootstrap.md) — node bootstrap & Secrets
+- [`docs/reference/agent-cheatsheet.md`](docs/reference/agent-cheatsheet.md) — command selector & quick triage
+- [`docs/reference/workflow-reference.md`](docs/reference/workflow-reference.md) — WorkflowTemplates & CronWorkflows

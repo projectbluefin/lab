@@ -1,95 +1,48 @@
 ---
 name: image-policy
 description: >
-  Registry and base-image choices for lab images under ArgoCD.
+  CNCF/OCI-over-distro image policy, Zot pull-through cache upstreams, and
+  verified FSDK 26.08.2 tool matrix.
 ---
 
-## Governing principle: CNCF tooling over distribution tooling
+# Image Policy & FSDK Tool Matrix
 
-**Always prefer industry-standard CNCF/OCI tooling over distribution tooling.
-This is the project's greatest competitive advantage — treat it as such.**
+Policy summary (see [`AGENTS.md`](../../../AGENTS.md)): compose from
+[`fsdk-containers`](https://github.com/projectbluefin/fsdk-containers); no RPM,
+`dnf`, `apt`, or `apk` inside lab workloads; fetch upstream release binaries by
+checksum. CI ([`.github/workflows/lint.yaml`](../../../.github/workflows/lint.yaml))
+and [`test_exo_prime_invariants.py`](../../../tests/unit/test_exo_prime_invariants.py)
+enforce the registry allowlist and ban external floating `:latest` / `:latest-dev` tags.
 
-The lab composes capability from **purpose-built, signed, org-published OCI
-images**. It does not build capability by layering distro packages into a
-general-purpose base box. Concretely:
+## Zot Pull-Through Cache (`192.168.1.249:5000`)
 
-| Need | Use (CNCF / OCI) | Not (distro) |
+Mirrored automatically via containerd `hosts.toml` in `clusters/exo-prime/butane/*.bu`
+([`zot-cache.yaml`](../../../clusters/exo-prime/infra/zot-cache.yaml)):
+
+| Upstream | Prefix | Upstream | Prefix |
+|---|---|---|---|
+| `ghcr.io` | `/ghcr` | `registry.k8s.io` | `/k8s` |
+| `docker.io` | `/docker` | `cgr.dev` | `/cgr` |
+| `quay.io` | `/quay` | `public.ecr.aws` | `/ecr` |
+| `registry.fedoraproject.org` | `/fedora` | `lscr.io` | `/lscr` |
+
+## Verified FSDK `26.08.6` Image Contents
+
+`fsdk-containers` no longer updates `:latest` (leftover `:latest` is frozen at
+25.08). Pin explicit version tags or digests.
+
+| Image | Key tools | Known gaps / traps |
 |---|---|---|
-| Registry ops | `ghcr.io/projectbluefin/skopeo`, `oras`, `crane` | `dnf install skopeo` |
-| General CI utilities | `ghcr.io/projectbluefin/lab-runner@sha256:… # YY.MM.X` | `dnf install jq git curl` |
+| `ghcr.io/projectbluefin/lab-runner` | `bash`, `kubectl`, `argo`, `jq`, `yq`, `git`, `python3`, `oras` (`1.5.0`), `skopeo`, `nginx`, `helm`, `qemu-img`, `swtpm`, `just`, `actionlint`, `hadolint`, `shellcheck`, `mkfs.ext4`, `mkfs.xfs` | Runs as UID `65532` by default (set `securityContext.runAsUser: 0` when initializing root-owned PVCs); no `podman`, no `virtctl` yet |
+| `ghcr.io/projectbluefin/skopeo` | `skopeo` | Distroless, no entrypoint — always set `command: [skopeo]` |
+| `ghcr.io/projectbluefin/static` | CA certificates, `tzdata`, `/etc/passwd`, `/etc/group` | Empty static-binary base for Go/Rust images (no libc, no shell) |
+| `ghcr.io/projectbluefin/bluefin` | Full org-built `ffmpeg` + Mesa RADV Vulkan | Base for `images/video-upscale/` |
+| `192.168.1.248:5000/dakota` | `qemu-system-x86_64`, `qemu-img`, `skopeo`, `ssh`, `mkfs.ext4` | No `runc`, `bcvk`, `oras`, or `virtiofsd` |
 
-**Why this is the advantage, not just a preference:**
+## Rules & Traps
 
-- **Portable.** An OCI image runs identically on any node, any arch, any distro.
-  A `dnf` recipe is welded to one distro's release cycle, package names, and
-  patent politics.
-- **Reproducible and attributable.** A digest is exact and permanent. "Whatever
-  the mirror served that day" is neither, so failures cannot be bisected and
-  results cannot be cited.
-- **Signed and governed.** Org-published images pass through the registry
-  allowlist and can be verified with `cosign`. A package repo contacted at
-  runtime bypasses the registry allowlist.
-- **Composable.** Multi-stage `COPY --from` lets you take exactly one binary
-  from a purpose-built image. Package managers force you to take a dependency
-  tree and its opinions.
-- **Air-gap capable.** Every dependency is a pinned artifact that can be
-  mirrored into zot ahead of time.
-
-**Do not use distro package managers (`apt`/`apt-get`, `dnf`, `apk`) or foreign
-base boxes (`ubuntu:*`, `debian:*`, `fedora:*`) for image composition, package
-installation, or Dakota verification pods — not at runtime, not in a
-Containerfile, not "just this once" in a builder stage.** No SRPM, Packit, or RPM
-build pipelines exist in this lab. Removing this legacy tooling is the point of
-the project.
-
-**When the org does not already publish what you need, the answer is to add an
-image to [`fsdk-containers`](https://github.com/projectbluefin/fsdk-containers)
-— not to fall back to a package manager.** That keeps the capability signed,
-SBOM'd, CVE-patched by FSDK, and reusable by the next workload. A `dnf` line
-solves it once, for you, invisibly, and leaves the debt in the repo.
-
-If a dependency ships an upstream release artifact (a static binary or tarball),
-fetch that artifact directly at build time and verify its checksum. That is
-upstream-native and reproducible; it is not distribution tooling.
-
-## Image Policy
-
-**Preference order (enforced by `just lint` registry allowlist):**
-
-1. **[`fsdk-containers`](https://github.com/projectbluefin/fsdk-containers)** — if the image you need is missing, propose making one for the need.
-
-**Verified contents of the `26.08.2` release — do not assume, these are commonly mis-stated:**
-
-fsdk-containers publishes only `YY.MM.X` release tags (plus `YY.MM`); it no
-longer publishes `:latest` (fsdk-containers#23), and any `:latest` that still
-resolves is a frozen pre-removal image. Pin a release by digest
-(`ghcr.io/projectbluefin/<image>@sha256:<digest> # <version>`) and re-check
-contents when bumping.
-
-| Image | Contains | Does NOT contain |
-|---|---|---|
-| `lab-runner` | bash, curl, git, jq, yq, python3 + PyYAML, kubectl, argo, just, skopeo, tar | oras, podman |
-| `skopeo` | skopeo 1.24.0 | any shell (distroless, no entrypoint: set `command: [skopeo]`) |
-| `bluefin` | full ffmpeg (libx265, libsvtav1, ffv1, prores_ks), Mesa RADV, git, curl, tar, xz, python3 | — |
-| `dakota` (local Zot `:testing` / `:pr-<N>`) | `qemu-system-x86_64`, `ovmf`, `podman`, `skopeo`, `just`, `bootc`, `crun`, `udevadm`, `nft`, `python3`, `jq`, `git`, `sudo` | `runc`, `bcvk`, `oras`, `virtiofsd` on `$PATH` |
-
-**Verify Dakota on Dakota.** Ad-hoc verification pods for Dakota PRs must run
-on the local Zot `dakota:testing` (or `dakota:pr-<N>`) image, never on
-`ubuntu:*`, `debian:*`, or `fedora:*`. Foreign containers ship different
-toolchains (`runc` vs `crun`, different `podman`/`qemu`/`bootc`/`just` versions
-and OVMF paths) and mask real Dakota incompatibilities.
-
-`bluefin` is an ostree/bootc image: `/opt` → `/var/opt`, `/usr/local` → `/var/usrlocal` and `/root` → `/var/roothome`, and `/var` is empty at build time. Install into `/usr/lib`, and set `HOME` to a real in-image path or anything writing to it fails with `FileExistsError`/`NotDir`.
-
-**Zot pull-through cache — 6 upstreams (as of 2026):**
-
-| Upstream | NodePort path prefix |
-|---|---|
-| `ghcr.io` | `:30501/ghcr` |
-| `docker.io` | `:30501/docker` |
-| `quay.io` | `:30501/quay` |
-| `registry.fedoraproject.org` | `:30501/fedora` |
-| `registry.k8s.io` | `:30501/k8s` |
-| `cgr.dev` | `:30501/cgr` |
-
-All images in `argo/` and `manifests/` must use a registry from the allowlist in `.github/workflows/lint.yaml`.
+- **Verify Dakota on Dakota:** never use `ubuntu`/`fedora`/`debian` pods to
+  validate Dakota — `runc`/`crun`, `bootc`, `qemu`, and OVMF paths differ.
+- **bootc build-time symlinks:** `/opt` → `/var/opt`, `/usr/local` →
+  `/var/usrlocal`, `/root` → `/var/roothome`, and `/var` is empty at build
+  time. Install tooling under `/usr/lib` and set `HOME` to a real in-image path.

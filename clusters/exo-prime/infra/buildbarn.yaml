@@ -286,7 +286,7 @@ spec:
               memory: 1Gi
               ephemeral-storage: 256Mi
             limits:
-              cpu: "2"
+              cpu: "8"
               memory: 8Gi
               ephemeral-storage: 2Gi
           volumeMounts:
@@ -411,7 +411,7 @@ spec:
               memory: 512Mi
               ephemeral-storage: 128Mi
             limits:
-              cpu: "1"
+              cpu: "6"
               memory: 4Gi
               ephemeral-storage: 1Gi
           volumeMounts:
@@ -456,7 +456,12 @@ metadata:
   labels:
     app.kubernetes.io/part-of: lab
 spec:
-  replicas: 1
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: bb-remote-asset
@@ -472,6 +477,13 @@ spec:
       automountServiceAccountToken: false
       nodeSelector:
         lab.projectbluefin.io/usb4-mesh: exo-pair
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: bb-remote-asset
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: bb-remote-asset
           image: ghcr.io/buildbarn/bb-remote-asset:20241031T230517Z-4926e8e@sha256:4f769426c060c44d4df8079ab12bcedbf19ac194fd3c9f0d5be4c061a0b281d0
@@ -494,7 +506,7 @@ spec:
               memory: 256Mi
               ephemeral-storage: 128Mi
             limits:
-              cpu: "1"
+              cpu: "4"
               memory: 1Gi
               ephemeral-storage: 1Gi
           volumeMounts:

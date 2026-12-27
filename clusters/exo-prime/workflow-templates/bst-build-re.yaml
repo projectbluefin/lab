@@ -155,8 +155,8 @@ spec:
                 memory: 4Gi
                 ephemeral-storage: 10Gi
               limits:
-                cpu: "4"
-                memory: 8Gi
+                cpu: "8"
+                memory: 12Gi
                 ephemeral-storage: 50Gi
             volumeMounts:
               - name: fuse
@@ -223,33 +223,57 @@ spec:
                 PROJECT_NAME=$(awk -F': *' '/^name:/{print $2; exit}' project.conf | tr -d '\r')
                 printf 'projects:\n  %s:\n' "${PROJECT_NAME}" >> "${BST_CONF}"
                 if [[ -n "${UPSTREAM_CACHE}" ]]; then
+                  LAB_CONN=$(cat <<'CONN'
+                        connection-config:
+                          keepalive-time: 360
+                          retry-limit: 8
+                          retry-delay: 1000
+                          request-timeout: 1800
+                CONN
+                  )
+                  WAN_CONN=$(cat <<'CONN'
+                        connection-config:
+                          keepalive-time: 180
+                          retry-limit: 5
+                          retry-delay: 500
+                          request-timeout: 180
+                CONN
+                  )
                   cat >> "${BST_CONF}" <<EOF
                     artifacts:
-                      override-project-caches: false
+                      override-project-caches: true
                       servers:
                       - url: grpc://bb-remote-asset.buildbarn.svc.cluster.local:8984
                         type: index
                         push: true
+                ${LAB_CONN}
                       - url: grpc://frontend.buildbarn.svc.cluster.local:8980
                         type: storage
                         push: true
+                ${LAB_CONN}
                       - url: https://gbm.gnome.org:11003
                         push: false
+                ${WAN_CONN}
                       - url: ${UPSTREAM_CACHE}
                         push: false
+                ${WAN_CONN}
                     source-caches:
                       override-project-caches: true
                       servers:
                       - url: https://gbm.gnome.org:11003
                         push: false
+                ${WAN_CONN}
                       - url: ${UPSTREAM_CACHE}
                         push: false
+                ${WAN_CONN}
                       - url: grpc://bb-remote-asset.buildbarn.svc.cluster.local:8984
                         type: index
                         push: true
+                ${LAB_CONN}
                       - url: grpc://frontend.buildbarn.svc.cluster.local:8980
                         type: storage
                         push: true
+                ${LAB_CONN}
                 EOF
                 fi
 
@@ -279,7 +303,6 @@ spec:
                     --config "${BST_CONF}" \
                     --no-interactive \
                     --error-lines 2000 \
-                    --fetchers 8 \
                     "${GAMING_FLAG[@]}" \
                     build "${ELEMENT}"
 
@@ -298,9 +321,9 @@ spec:
                 mkdir -p "${RAW_DIR}"
                 bst --config "${BST_CONF}" \
                     --no-interactive \
-                    --fetchers 8 \
                     "${GAMING_FLAG[@]}" \
                     artifact checkout "${ELEMENT}" \
+                    --hardlinks \
                     --directory "${RAW_DIR}"
 
                 if [ -f "${RAW_DIR}/index.json" ] && [ -f "${RAW_DIR}/oci-layout" ]; then

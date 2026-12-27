@@ -207,9 +207,11 @@ spec:
                   value: "{{inputs.parameters.repo}}"
                 - name: registry
                   value: "{{inputs.parameters.registry}}"
+                - name: upstream-cache
+                  value: "https://cache.projectbluefin.io:11001"
           - name: build-bluefin-nvidia
             template: bst-build-nonblocking
-            depends: detect-build-mode
+            depends: build-bluefin
             when: "{{inputs.parameters.variants}} == all"
             arguments:
               parameters:
@@ -227,6 +229,8 @@ spec:
                   value: "{{inputs.parameters.repo}}"
                 - name: registry
                   value: "{{inputs.parameters.registry}}"
+                - name: upstream-cache
+                  value: "https://cache.projectbluefin.io:11001"
           # Gaming variants mirror the dakota CI build.yml matrix: same
           # elements, `-o gaming true` (derived from the tag in bst-build-re),
           # published with -gaming suffixes. Non-blocking like nvidia: the lab
@@ -251,9 +255,11 @@ spec:
                   value: "{{inputs.parameters.repo}}"
                 - name: registry
                   value: "{{inputs.parameters.registry}}"
+                - name: upstream-cache
+                  value: "https://cache.projectbluefin.io:11001"
           - name: build-bluefin-nvidia-gaming
             template: bst-build-nonblocking
-            depends: detect-build-mode
+            depends: build-bluefin-gaming
             when: "{{inputs.parameters.variants}} == all"
             arguments:
               parameters:
@@ -271,6 +277,8 @@ spec:
                   value: "{{inputs.parameters.repo}}"
                 - name: registry
                   value: "{{inputs.parameters.registry}}"
+                - name: upstream-cache
+                  value: "https://cache.projectbluefin.io:11001"
     # Steps wrapper: continueOn is not allowed on DAG tasks that use depends.
     - name: bst-build-nonblocking
       inputs:
@@ -282,6 +290,8 @@ spec:
           - name: image-tag
           - name: repo
           - name: registry
+          - name: upstream-cache
+            value: ""
       steps:
         - - name: build
             templateRef:
@@ -305,3 +315,5 @@ spec:
                   value: "{{inputs.parameters.repo}}"
                 - name: registry
                   value: "{{inputs.parameters.registry}}"
+                - name: upstream-cache
+                  value: "{{inputs.parameters.upstream-cache}}"

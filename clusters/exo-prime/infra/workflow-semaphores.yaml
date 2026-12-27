@@ -19,10 +19,10 @@
 #                          fails the compile (recc does not retry
 #                          RESOURCE_EXHAUSTED).
 #                        - argo-quota limits.cpu 128: a coordinator pod is
-#                          20.5 CPU of limits (main 4 + publish 16 + init 0.5)
+#                          24.5 CPU of limits (main 8 + publish 16 + init 0.5)
 #                          and a Dakota pipeline runs two at once (one per
-#                          node), so 2 lanes = 82 CPU; 3 lanes = 123 leaves
-#                          no room for QA pods.
+#                          node), so 2 lanes = 98 CPU; 3 lanes = 147 exceeds
+#                          the budget.
 #                        - Worker slots (2 x 32): element actions hold a slot
 #                          while their recc compiles run, so lanes x 2
 #                          coordinators x `builders` (12, see

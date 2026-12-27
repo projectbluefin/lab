@@ -29,9 +29,9 @@ data:
   dakota-buildstream.conf: |
     scheduler:
       network-retries: 8
-      fetchers: 8
+      fetchers: 24
       builders: 12
-      pushers: 4
+      pushers: 8
     build:
       max-jobs: 32
       # Rebuild an element whose failed artifact is cached instead of
@@ -50,18 +50,38 @@ data:
     # no lab index to pull from and no push remote, and every run re-pulled
     # them from gbm.gnome.org over the WAN.
     artifacts:
-      override-project-caches: false
+      override-project-caches: true
       servers:
       - url: grpc://bb-remote-asset.buildbarn.svc.cluster.local:8984
         type: index
         push: true
+        connection-config:
+          keepalive-time: 360
+          retry-limit: 8
+          retry-delay: 1000
+          request-timeout: 1800
       - url: grpc://frontend.buildbarn.svc.cluster.local:8980
         type: storage
         push: true
+        connection-config:
+          keepalive-time: 360
+          retry-limit: 8
+          retry-delay: 1000
+          request-timeout: 1800
       - url: https://gbm.gnome.org:11003
         push: false
+        connection-config:
+          keepalive-time: 180
+          retry-limit: 5
+          retry-delay: 500
+          request-timeout: 180
       - url: https://cache.freedesktop-sdk.io:11001
         push: false
+        connection-config:
+          keepalive-time: 180
+          retry-limit: 5
+          retry-delay: 500
+          request-timeout: 180
     # Sources use the same lab index and storage as artifacts. A build pushes
     # the sources it fetched (each element's staged sources, plus each source
     # on its own), so the next build of a changed element pulls them from
@@ -83,14 +103,34 @@ data:
       servers:
       - url: https://gbm.gnome.org:11003
         push: false
+        connection-config:
+          keepalive-time: 180
+          retry-limit: 5
+          retry-delay: 500
+          request-timeout: 180
       - url: https://cache.freedesktop-sdk.io:11001
         push: false
+        connection-config:
+          keepalive-time: 180
+          retry-limit: 5
+          retry-delay: 500
+          request-timeout: 180
       - url: grpc://bb-remote-asset.buildbarn.svc.cluster.local:8984
         type: index
         push: true
+        connection-config:
+          keepalive-time: 360
+          retry-limit: 8
+          retry-delay: 1000
+          request-timeout: 1800
       - url: grpc://frontend.buildbarn.svc.cluster.local:8980
         type: storage
         push: true
+        connection-config:
+          keepalive-time: 360
+          retry-limit: 8
+          retry-delay: 1000
+          request-timeout: 1800
     # buildbox-casd keeps its CAS in the Buildbarn frontend (the CAS the
     # BuildGrid workers use) instead of on the coordinator's disk. Pulling an
     # artifact then fetches only its proto and Directory protos, plus any file
@@ -99,10 +139,11 @@ data:
     # remote-execution block below must not set its own storage-service:
     # BuildStream then downloads every build's outputs to the coordinator.
     cache:
+      cache-buildtrees: never
       storage-service:
         url: grpc://frontend.buildbarn.svc.cluster.local:8980
         connection-config:
-          keepalive-time: 60
+          keepalive-time: 360
           retry-limit: 8
           retry-delay: 1000
           request-timeout: 1800
@@ -123,7 +164,7 @@ data:
         url: grpc://frontend.buildbarn.svc.cluster.local:8980
         push: true
         connection-config:
-          keepalive-time: 60
+          keepalive-time: 360
           retry-limit: 8
           retry-delay: 1000
           request-timeout: 1800

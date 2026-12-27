@@ -138,6 +138,8 @@ data:
 
     grpc-server-options:
       grpc.max_connection_age_ms: 300000
+      grpc.http2.min_recv_ping_interval_without_data_ms: 30000
+      grpc.keepalive_permit_without_calls: 1
 
     authorization:
       method: none
@@ -231,6 +233,8 @@ data:
 
     grpc-server-options:
       grpc.max_connection_age_ms: 300000
+      grpc.http2.min_recv_ping_interval_without_data_ms: 30000
+      grpc.keepalive_permit_without_calls: 1
 
     authorization:
       method: none
@@ -517,6 +521,8 @@ data:
 
     grpc-server-options:
       grpc.max_connection_age_ms: 300000
+      grpc.http2.min_recv_ping_interval_without_data_ms: 30000
+      grpc.keepalive_permit_without_calls: 1
 
     description: >
       Lab BuildGrid CAS front: GetTree-capable CAS/ByteStream over Buildbarn.
@@ -689,6 +695,7 @@ spec:
           args:
             - |
               set -euo pipefail
+              ulimit -n 262144
               mkdir -p /var/lib/buildbox/casd /run/casd
               buildbox-casd \
                 --bind=unix:/run/casd/casd.sock \
@@ -696,6 +703,17 @@ spec:
                 --ac-remote="${BUILDBARN_URL}" \
                 --exec-remote="${BUILDGRID_URL}" \
                 --quota-high="${CASD_QUOTA}" \
+                --findmissingblobs-cache-ttl=300 \
+                --ac-validation-cache-ttl=300 \
+                --cas-keepalive-time=60 \
+                --cas-retry-limit=8 \
+                --cas-retry-delay=1000 \
+                --cas-request-timeout=600 \
+                --ac-retry-limit=8 \
+                --ac-retry-delay=1000 \
+                --exec-keepalive-time=60 \
+                --exec-retry-limit=8 \
+                --exec-retry-delay=1000 \
                 --log-level=warning \
                 /var/lib/buildbox/casd &
               CASD_PID=$!
@@ -707,6 +725,10 @@ spec:
               [[ -S /run/casd/casd.sock ]]
               buildbox-worker \
                 --bots-remote="${BOTS_URL}" \
+                --bots-keepalive-time=60 \
+                --bots-retry-limit=8 \
+                --bots-retry-delay=1000 \
+                --preserve-update-bot-session \
                 --cas-remote=unix:/run/casd/casd.sock \
                 --buildbox-run=/usr/local/bin/buildbox-run-bubblewrap \
                 --concurrent-jobs="${CONCURRENT_JOBS}" \

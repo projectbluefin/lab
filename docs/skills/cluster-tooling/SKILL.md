@@ -251,10 +251,24 @@ box every published Strix Halo guide assumes. Scale all community advice down.
 
 Cluster-specific traps that cost real time:
 
-- **Digest-pinned images cannot be pulled.** Node pulls go through the zot mirror
-  (`override_path = true`, no upstream fallback) and zot's on-demand sync only
-  triggers on *tag* references. A bare `@sha256:` for an uncached image 404s.
-  Pin to an immutable per-build tag instead.
+- **Digest-pinned images require `keepUntagged` on Zot retention.** Zot v2.1.24
+  stores `@sha256:...` pulls untagged; `deleteUntagged: true` without
+  `keepUntagged` evicts them after 24h and forces daily WAN re-downloads.
+  `clusters/exo-prime/infra/zot-cache.yaml` configures `keepUntagged` alongside
+  `keepTags`, streaming sync (`stream: true`, `maxConcurrentStreams: 32`,
+  `http.writeTimeout: "30m"` — incompatible with `maxRetries`/`retryDelay`), and
+  `manifestCheckInterval: "1h"` / `manifestCheckTimeout: "10s"` so only the
+  requested `linux/amd64` layers are downloaded and cached tags are not
+  re-checked on every pull. Keep `distSpecVersion: "1.1.1"` to match v2.1.24.
+- **`os-update-cache` `proxy_max_temp_file_size` must exceed the largest OS artifact.**
+  Set `8192m` (not `2048m`, which silently bypasses caching for >2 GiB images,
+  and not `0`, which disables temp-file buffering and breaks caching).
+- **Single Envoy layer:** `cilium-envoy` is disabled (`enable-l7-proxy: "false"`,
+  `external-envoy-proxy: "false"` in `clusters/exo-prime/infra/cluster-tuning.yaml`);
+  `envoy-gateway-system` is the sole Envoy proxy while `nodelocaldns` LRP remains active.
+- **Automatic config reloads:** Lab ConfigMap-backed Deployments/StatefulSets
+  carry `reloader.stakater.com/auto: "true"` so Reloader rolls them automatically
+  on ConfigMap changes without manual `config-version` bumps.
 - **Model Deployment replicas are runtime state.** Keep `replicas: 1` in git;
   `replicas: 0` with an unbound `WaitForFirstConsumer` PVC deadlocks ArgoCD's
   sync. Toggle with `just contribute-on/off` (see "llm-d pause").

@@ -33,9 +33,13 @@ metadata:
 
 | Application | Git path | Namespace | What it manages |
 |---|---|---|---|
-| `testing-lab` | `argo/workflow-templates/` | argo | WorkflowTemplates |
-| `testing-lab-infra` | `manifests/` | argo + others | CronWorkflows, RBAC, NodePorts, ConfigMaps |
-| `kubestellar-applications` | selected files in `argocd/` | argocd | KubeStellar PostgreSQL, core, and Console Applications |
+| `homelab-root` | `clusters/exo-prime/apps/` | argocd | Root Applications (`lab-infra`, `lab-workflows`, `kubevirt`, `node-feature-discovery`) |
+| `lab-workflows` | `clusters/exo-prime/workflow-templates/` | argo | WorkflowTemplates |
+| `lab-infra` | `clusters/exo-prime/infra/` | kube-system + others | CronWorkflows, RBAC, Zot registries, OS cache, BuildGrid/Buildbarn, NodeLocal DNSCache |
+
+`clusters/exo-prime/infra/cluster-tuning.yaml` sets `reposerver.repo.cache.expiration: "24h"`
+and `reposerver.default.cache.expiration: "24h"` in `argocd-cmd-params-cm` (plus
+`timeout.reconciliation: "3600s"` in `argocd-cm`) to keep idle git/manifest WAN traffic near zero.
 
 Managed Applications use `automated: { prune: true, selfHeal: true }` — per
 [Argo CD best practices](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/).

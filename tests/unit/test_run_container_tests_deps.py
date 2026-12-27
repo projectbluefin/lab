@@ -26,15 +26,10 @@ def test_container_runner_uses_baked_runner_tools_without_dnf_bootstrap():
     runner = _template(CONTAINER_RUNNER, "run-container-tests")
     source = runner["script"]["source"]
 
-    assert runner["script"]["image"].startswith("192.168.1.248:5000/projectbluefin/arc-runner")
-    assert "dnf install -y skopeo" not in source
-    assert "dnf install -y git-core" not in source
-    assert "--volume /opt/qa-wheels:/var/opt/qa-wheels:ro" in source
+    assert runner["script"]["image"] == "192.168.1.248:5000/dakota:testing"
+    assert "dnf install -y" not in source
     assert "--cache-dir" in source
     assert "PIP_CACHE_DIR=/var/cache/bluefin-qa-pip" in source
-    assert "--no-index --find-links /var/opt/qa-wheels" in source
-    assert "--find-links /opt/qa-wheels" in source
-    assert "falling back to the configured package index" in source
     container_text = CONTAINER_RUNNER.read_text(encoding="utf-8")
     assert "lab.projectbluefin.io/role: compute" in container_text
 
@@ -48,23 +43,16 @@ def test_target_python_dependencies_remain_target_installs_with_load_bearing_pin
     # extension qecore.utility.check_uinput_availability() needs for synthetic
     # input events; the PyPI distribution name is `python-uinput`.
     assert 'qa_dependencies=("setuptools<81" qecore dogtail behave python-uinput)' in source
-    assert "--find-links" in source
-    assert "--no-index" in source
-    assert "falling back to the configured package index" in source
     assert "bluefin-qa-pip" in source
     assert "Sandbox._attach_version_status_to_report()" in source
 
 
-def test_container_runner_wheel_mount_targets_ostree_var_opt_hierarchy():
-    runner = _template(CONTAINER_RUNNER, "run-container-tests")
-    source = runner["script"]["source"]
-
-    # In ostree/bootc images (Bluefin), /opt is a symlink to var/opt or /var/opt,
-    # but /var/opt does not exist in the rootfs before boot/mounts.
-    # Mounting to destination /opt/qa-wheels causes crun openat2 to fail with ENOENT
-    # on 'opt'. Mounting to /var/opt/qa-wheels allows crun to create /var/opt
-    # under existing /var, which simultaneously satisfies the /opt symlink.
-    assert "--volume /opt/qa-wheels:/var/opt/qa-wheels:ro" in source
-    assert "--volume /opt/qa-wheels:/opt/qa-wheels:ro" not in source
-    assert "/var/opt/qa-wheels" in source
+def test_no_arc_runner_or_qa_wheels_in_exo_prime_manifests():
+    offenders = []
+    for path in sorted((ROOT / "clusters/exo-prime").rglob("*.yaml")):
+        text = path.read_text(encoding="utf-8")
+        for needle in ("arc-runner", "/opt/qa-wheels"):
+            if needle in text:
+                offenders.append(f"{path.relative_to(ROOT)}: {needle}")
+    assert not offenders, "Obsolete arc-runner/qa-wheels references found:\n" + "\n".join(offenders)
 

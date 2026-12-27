@@ -86,10 +86,9 @@ spec:
         git clone --depth 1 --branch "${TSBRANCH}" "${TSREPO}" /workspace/testsuite
         echo "Cloned testsuite @ ${TSBRANCH}"
     script:
-      # The ARC runner image is also the lab's reusable QA runner. It carries
-      # podman/skopeo/git and the pre-fetched Python wheelhouse, so every suite
-      # starts without a per-pod package-manager bootstrap.
-      image: 192.168.1.248:5000/projectbluefin/arc-runner:latest
+      # Use the locally built Dakota image as the QA runner: it ships podman,
+      # skopeo, bash, python3, and jq without an external runner dependency.
+      image: 192.168.1.248:5000/dakota:testing
       imagePullPolicy: IfNotPresent
       securityContext:
         # Podman needs a writable cgroup hierarchy to boot the nested systemd host.
@@ -253,7 +252,7 @@ spec:
           echo "Podman is required for nested systemd QA" >&2
           exit 1
         }
-        mkdir -p /tmp/results /opt/qa-wheels /var/cache/bluefin-qa-pip
+        mkdir -p /tmp/results /var/cache/bluefin-qa-pip
         if [[ "${ZOT_IMAGE_REPO}" != "${IMAGE_REPO}" ]]; then
           if [[ -n "${DIGEST:-}" ]]; then
             TARGET_IMAGE="${ZOT_IMAGE_REPO}@${DIGEST}"
@@ -307,7 +306,6 @@ spec:
           --mount type=bind,source=/run/udev,destination=/run/udev,ro,bind-propagation=rprivate \
           --volume /workspace:/workspace:ro \
           --volume /tmp/results:/tmp/results \
-          --volume /opt/qa-wheels:/var/opt/qa-wheels:ro \
           --volume /var/cache/bluefin-qa-pip:/var/cache/bluefin-qa-pip:rw \
           --volume /etc/resolv.conf:/etc/resolv.conf:ro \
           "${TARGET_IMAGE}" /sbin/init >/dev/null
@@ -554,14 +552,6 @@ spec:
             # python-uinput provides the C extension `uinput` module used by
             # qecore.utility.check_uinput_availability() for synthetic input.
             if python3 -m pip install "${pip_args[@]}" \
-                --no-index --find-links /var/opt/qa-wheels --find-links /opt/qa-wheels \
-                "${qa_dependencies[@]}" >/tmp/pip-install.log 2>&1; then
-              pip_ok=true
-              break
-            fi
-            echo "Local QA wheelhouse did not satisfy this target interpreter; falling back to the configured package index." >&2
-            if python3 -m pip install "${pip_args[@]}" \
-                --find-links /var/opt/qa-wheels --find-links /opt/qa-wheels \
                 "${qa_dependencies[@]}" >/tmp/pip-install.log 2>&1; then
               pip_ok=true
               break

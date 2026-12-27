@@ -173,16 +173,16 @@ data:
         poll-interval: 0.5
         assigners:
           - !priority-age-assigner
-            count: 4
-            interval: 1.0
+            count: 1
+            interval: 0.2
             bot-assignment-strategy: !assign-by-capacity
               sampling: !sampling-config
                 sample-size: 8
                 max-attempts: 3
                 weights: !sampling-weights
                   priority: -10.0
-                  locality: 5.0
-                  capacity: 1.0
+                  locality: 0.0
+                  capacity: 10.0
         pruner-job-max-age:
           days: 7
         property-set: !dynamic-property-set
@@ -266,16 +266,16 @@ data:
         poll-interval: 0.5
         assigners:
           - !priority-age-assigner
-            count: 4
-            interval: 1.0
+            count: 1
+            interval: 0.2
             bot-assignment-strategy: !assign-by-capacity
               sampling: !sampling-config
                 sample-size: 8
                 max-attempts: 3
                 weights: !sampling-weights
                   priority: -10.0
-                  locality: 5.0
-                  capacity: 1.0
+                  locality: 0.0
+                  capacity: 10.0
         pruner-job-max-age:
           days: 7
         property-set: !dynamic-property-set

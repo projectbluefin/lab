@@ -44,7 +44,8 @@ data:
       },
       "http": {
         "address": "0.0.0.0",
-        "port": "5000"
+        "port": "5000",
+        "compat": ["docker2s2"]
       },
       "log": { "level": "info" },
       "extensions": {
@@ -213,7 +214,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "2"
+        lab.projectbluefin.io/config-version: "3"
       labels:
         app: zot-cache
         app.kubernetes.io/part-of: lab
@@ -224,7 +225,7 @@ spec:
         lab.projectbluefin.io/role: control-plane
       containers:
         - name: zot
-          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.1
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24
           args: ["serve", "/etc/zot/config.json"]
           ports:
             - containerPort: 5000

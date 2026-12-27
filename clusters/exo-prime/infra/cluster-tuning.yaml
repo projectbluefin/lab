@@ -6,9 +6,9 @@ metadata:
   name: argocd-cm
   namespace: argocd
   labels:
-    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/part-of: argocd
 data:
-  timeout.reconciliation: "900s"
+  timeout.reconciliation: "3600s"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -16,6 +16,6 @@ metadata:
   name: cilium-config
   namespace: kube-system
   labels:
-    app.kubernetes.io/part-of: lab
+    app.kubernetes.io/part-of: cilium
 data:
   enable-local-redirect-policy: "true"

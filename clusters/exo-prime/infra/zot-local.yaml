@@ -32,7 +32,12 @@ data:
           "delay": "24h",
           "policies": [
             {
-              "repositories": ["dakota", "dakota-nvidia"],
+              "repositories": [
+                "dakota",
+                "dakota-gaming",
+                "dakota-nvidia",
+                "dakota-nvidia-gaming"
+              ],
               "deleteReferrers": true,
               "deleteUntagged": true,
               "keepTags": [
@@ -56,6 +61,16 @@ data:
               "keepTags": [
                 {
                   "patterns": ["^latest$"]
+                }
+              ]
+            },
+            {
+              "repositories": ["**"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              "keepTags": [
+                {
+                  "mostRecentlyPushedCount": 10
                 }
               ]
             }
@@ -140,7 +155,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "2"
+        lab.projectbluefin.io/config-version: "3"
       labels:
         app: registry
         app.kubernetes.io/part-of: lab

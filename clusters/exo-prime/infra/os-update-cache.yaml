@@ -27,6 +27,23 @@ metadata:
     app.kubernetes.io/part-of: lab
     app.kubernetes.io/component: os-update-cache
 data:
+  nginx.conf: |
+    user nginx;
+    worker_processes 2;
+    error_log /var/log/nginx/error.log notice;
+    pid /var/run/nginx.pid;
+
+    events {
+      worker_connections 1024;
+    }
+
+    http {
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      sendfile on;
+      keepalive_timeout 65;
+      include /etc/nginx/conf.d/*.conf;
+    }
   default.conf: |
     proxy_cache_path /var/cache/nginx/releases levels=1:2 keys_zone=os_releases:32m max_size=40g inactive=30d use_temp_path=off;
 
@@ -54,7 +71,7 @@ data:
         proxy_set_header Host ghcr.io;
         proxy_cache os_releases;
         proxy_cache_key "ghcr-token";
-        proxy_cache_valid 200 5m;
+        proxy_cache_valid 200 2m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
         proxy_cache_lock_age 180s;
@@ -124,7 +141,7 @@ data:
         proxy_set_header Host github.com;
         proxy_cache os_releases;
         proxy_cache_key "$uri";
-        proxy_cache_valid 200 30d;
+        proxy_cache_valid 200 5m;
         proxy_cache_valid 404 1m;
         proxy_cache_lock on;
         proxy_cache_lock_timeout 180s;
@@ -133,7 +150,7 @@ data:
         proxy_force_ranges on;
         proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
         proxy_intercept_errors on;
-        error_page 301 302 307 = @follow_redirect;
+        error_page 301 302 307 = @follow_redirect_short;
         add_header X-Cache-Status $upstream_cache_status always;
       }
 
@@ -236,7 +253,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "2"
+        lab.projectbluefin.io/config-version: "3"
       labels:
         app: os-update-cache
         app.kubernetes.io/part-of: lab
@@ -271,6 +288,9 @@ spec:
               cpu: "1"
               memory: "512Mi"
           volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
             - name: config
               mountPath: /etc/nginx/conf.d/default.conf
               subPath: default.conf

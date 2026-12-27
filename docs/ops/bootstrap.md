@@ -26,7 +26,7 @@ using the matching Butane config:
   (`exo-prime` + `exo-1`), Strix Halo modprobe & NVMe tuning.
 - `clusters/exo-prime/butane/exo-1.bu` — compute worker, USB4 leaf (`exo-0`).
 
-`kubevirt` (v1.8.2, no CDI), `lab-infra`, and `lab-workflows` are reconciled
+`kubevirt` (v1.10.0, no CDI), `lab-infra`, and `lab-workflows` are reconciled
 automatically by `homelab-root`.
 
 ## Out-of-Band Secrets (Never in Git)

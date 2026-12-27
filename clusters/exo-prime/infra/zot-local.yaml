@@ -48,6 +48,16 @@ data:
                   "mostRecentlyPushedCount": 10
                 }
               ]
+            },
+            {
+              "repositories": ["bluefin-server-image"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              "keepTags": [
+                {
+                  "patterns": ["^latest$"]
+                }
+              ]
             }
           ]
         }
@@ -130,7 +140,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "1"
+        lab.projectbluefin.io/config-version: "2"
       labels:
         app: registry
         app.kubernetes.io/part-of: lab

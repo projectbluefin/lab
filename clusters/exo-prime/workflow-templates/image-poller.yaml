@@ -63,8 +63,8 @@ spec:
           app.kubernetes.io/part-of: bluefin-test-suite
           bluefin.io/step: fetch-digest
       script:
-        image: quay.io/skopeo/stable@sha256:c7d3c512612f52805023cd38351081dad7e2729fc13d14b701e47c7c8bdd6615
-        command: [sh]
+        image: ghcr.io/projectbluefin/lab-runner:26.08.2
+        command: [bash]
         resources:
           requests:
             cpu: 100m
@@ -124,7 +124,7 @@ spec:
           app.kubernetes.io/part-of: bluefin-test-suite
           bluefin.io/step: compare-digest
       script:
-        image: cgr.dev/chainguard/kubectl:latest-dev
+        image: ghcr.io/projectbluefin/lab-runner:26.08.2
         command: [bash]
         resources:
           requests:
@@ -170,7 +170,7 @@ spec:
           app.kubernetes.io/part-of: bluefin-test-suite
           bluefin.io/step: update-digest
       script:
-        image: cgr.dev/chainguard/kubectl:latest-dev
+        image: ghcr.io/projectbluefin/lab-runner:26.08.2
         command: [bash]
         resources:
           requests:

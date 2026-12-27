@@ -1,0 +1,345 @@
+# Gen-2 exo-prime CronWorkflows (consolidated from Gen-1 manifests/).
+# - orphan-pod-gc & orphan-vm-cleanup run on control-plane (no hostname pinning).
+# - image-poll-dakota tracks digest freshness only (run-qa: false); nightly-dakota runs daily QA.
+# - dakota-commit-poller & server-commit-poller stay suspended until the exo-0 <-> exo-1 USB4 link is up.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: orphan-pod-gc
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  schedules:
+    - "*/30 * * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  workflowSpec:
+    serviceAccountName: argo
+    entrypoint: gc
+    podGC:
+      strategy: OnWorkflowCompletion
+    ttlStrategy:
+      secondsAfterCompletion: 300
+    templates:
+      - name: gc
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        script:
+          image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 512Mi
+          source: |
+            set -uo pipefail
+            echo "=== orphan-pod-gc $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+
+            UNKNOWN=$(kubectl get pods -A --field-selector=status.phase=Unknown --no-headers 2>/dev/null | wc -l)
+            echo "Unknown pods: ${UNKNOWN}"
+            if [[ "${UNKNOWN}" -gt 0 ]]; then
+              kubectl delete pods -A --field-selector=status.phase=Unknown --force --grace-period=0 2>/dev/null || true
+            fi
+
+            NOW=$(date -u +%s)
+            CUTOFF=$((NOW - 10800))
+            DELETED_FAILED=0
+            while IFS=' ' read -r NS POD CREATED FINISHED; do
+              [[ -z "${POD}" ]] && continue
+              LAST="${CREATED}"
+              if [[ "${FINISHED}" != "<none>" ]]; then
+                LAST=$(tr ',' '\n' <<<"${FINISHED}" | sort | tail -n 1)
+              fi
+              CT=$(date -u -d "${LAST}" +%s 2>/dev/null || echo 0)
+              if [[ "${CT}" -lt "${CUTOFF}" ]]; then
+                kubectl delete pod "${POD}" -n "${NS}" --ignore-not-found 2>/dev/null || true
+                DELETED_FAILED=$((DELETED_FAILED + 1))
+              fi
+            done < <(kubectl get pods -A \
+              --field-selector=status.phase=Failed --no-headers \
+              -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,CREATED:.metadata.creationTimestamp,FINISHED:.status.containerStatuses[*].state.terminated.finishedAt' \
+              2>/dev/null || true)
+            echo "Deleted ${DELETED_FAILED} stale Failed pods (finished >3h ago)"
+
+            DELETED_ORPHAN_RUNNING=0
+            while IFS=' ' read -r NS POD WF; do
+              [[ -z "${POD}" || -z "${WF}" ]] && continue
+              PHASE=$(kubectl get workflow "${WF}" -n "${NS}" -o jsonpath='{.status.phase}' 2>/dev/null || echo "None")
+              if [[ "${PHASE}" == "Succeeded" || "${PHASE}" == "Failed" || "${PHASE}" == "Error" || "${PHASE}" == "None" ]]; then
+                echo "Deleting orphaned pod ${POD} from completed/missing workflow ${WF} (${PHASE})"
+                kubectl delete pod "${POD}" -n "${NS}" --grace-period=0 --force --ignore-not-found 2>/dev/null || true
+                DELETED_ORPHAN_RUNNING=$((DELETED_ORPHAN_RUNNING + 1))
+              fi
+            done < <(kubectl get pods -A -l 'workflows.argoproj.io/workflow' --no-headers --field-selector=status.phase=Running \
+              -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,WF:.metadata.labels.workflows\.argoproj\.io/workflow' 2>/dev/null || true
+              kubectl get pods -A -l 'workflows.argoproj.io/workflow' --no-headers --field-selector=status.phase=Pending \
+              -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,WF:.metadata.labels.workflows\.argoproj\.io/workflow' 2>/dev/null || true)
+            echo "Deleted ${DELETED_ORPHAN_RUNNING} running/pending orphan pods"
+            echo "=== gc complete ==="
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: orphan-vm-cleanup
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  schedules:
+    - "*/30 * * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  workflowSpec:
+    serviceAccountName: argo
+    entrypoint: cleanup
+    podGC:
+      strategy: OnWorkflowCompletion
+    ttlStrategy:
+      secondsAfterCompletion: 3600
+    templates:
+      - name: cleanup
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        script:
+          image: ghcr.io/projectbluefin/lab-runner@sha256:767777acd14e340698f31992e6e2cc9bc1b2009ccb1472dfcfd9c7f6e9d60e29 # 26.08.2
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          source: |
+            set -euo pipefail
+            for NS in argo; do
+              echo "Checking namespace: ${NS}" >&2
+              while IFS= read -r VM; do
+                [[ -z "${VM}" ]] && continue
+                WF_LABEL=$(kubectl get vm "${VM}" -n "${NS}" -o jsonpath='{.metadata.labels.argo-workflow}' 2>/dev/null || true)
+                if [[ -n "${WF_LABEL}" ]] && kubectl get workflow "${WF_LABEL}" -n "${NS}" &>/dev/null; then
+                  PHASE=$(kubectl get workflow "${WF_LABEL}" -n "${NS}" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+                  if [[ "${PHASE}" != "Succeeded" && "${PHASE}" != "Failed" && "${PHASE}" != "Error" ]]; then
+                    echo "SKIP ${NS}/${VM}: workflow ${WF_LABEL} still active (phase: ${PHASE})" >&2
+                    continue
+                  fi
+                fi
+                echo "DELETE orphan: ${NS}/${VM}" >&2
+                kubectl delete vm "${VM}" -n "${NS}" --wait=false 2>&1 || true
+              done < <(kubectl get vm -n "${NS}" -o jsonpath='{range .items[?(@.metadata.creationTimestamp)]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+            done
+            echo "Orphan cleanup complete." >&2
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: image-poll-dakota
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+    bluefin.io/trigger: digest-poll
+spec:
+  suspend: false
+  schedules:
+    - "8/10 * * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  workflowSpec:
+    serviceAccountName: argo
+    podGC:
+      strategy: OnWorkflowCompletion
+    ttlStrategy:
+      secondsAfterSuccess: 3600
+      secondsAfterFailure: 86400
+    arguments:
+      parameters:
+        - name: image
+          value: "ghcr.io/projectbluefin/dakota"
+        - name: image-tag
+          value: "testing"
+        - name: state-key
+          value: "digest-dakota-testing"
+        - name: suites
+          value: "smoke"
+        - name: image-digest
+          value: ""
+        - name: run-qa
+          value: "false"
+        - name: variant
+          value: "dakota"
+        - name: testsuite-repo
+          value: "https://github.com/projectbluefin/testsuite"
+        - name: testsuite-branch
+          value: "main"
+        - name: branch
+          value: "main"
+    entrypoint: check-and-trigger
+    templates:
+      - name: check-and-trigger
+        dag:
+          tasks:
+            - name: check-digest
+              templateRef:
+                name: image-poller
+                template: poll-digest
+              arguments:
+                parameters:
+                  - name: image
+                    value: "{{workflow.parameters.image}}"
+                  - name: image-tag
+                    value: "{{workflow.parameters.image-tag}}"
+                  - name: state-key
+                    value: "{{workflow.parameters.state-key}}"
+            - name: run-pipeline
+              depends: "check-digest.Succeeded"
+              when: "{{tasks.check-digest.outputs.parameters.changed}} == true && {{workflow.parameters.run-qa}} == true"
+              templateRef:
+                name: dakota-qa-pipeline
+                template: pipeline
+              arguments:
+                parameters:
+                  - name: image
+                    value: "{{workflow.parameters.image}}"
+                  - name: image-tag
+                    value: "{{workflow.parameters.image-tag}}"
+                  - name: image-digest
+                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
+                  - name: suites
+                    value: "{{workflow.parameters.suites}}"
+                  - name: variant
+                    value: "{{workflow.parameters.variant}}"
+                  - name: branch
+                    value: "{{workflow.parameters.branch}}"
+            - name: update-digest
+              depends: "check-digest.Succeeded && (run-pipeline.Succeeded || run-pipeline.Skipped)"
+              when: "{{tasks.check-digest.outputs.parameters.changed}} == true"
+              templateRef:
+                name: image-poller
+                template: update-local
+              arguments:
+                parameters:
+                  - name: state-key
+                    value: "{{workflow.parameters.state-key}}"
+                  - name: remote-digest
+                    value: "{{tasks.check-digest.outputs.parameters.remote-digest}}"
+                  - name: expected-digest
+                    value: "{{tasks.check-digest.outputs.parameters.stored-digest}}"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: nightly-dakota
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: lab
+spec:
+  suspend: false
+  schedules:
+    - "0 3 * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  workflowMetadata:
+    labels:
+      app.kubernetes.io/part-of: bluefin-test-suite
+      bluefin.io/trigger: nightly
+      bluefin.io/suite: smoke
+  workflowSpec:
+    serviceAccountName: argo
+    activeDeadlineSeconds: 14400
+    podGC:
+      strategy: OnWorkflowCompletion
+    ttlStrategy:
+      secondsAfterSuccess: 86400
+      secondsAfterFailure: 604800
+    workflowTemplateRef:
+      name: dakota-qa-pipeline
+    arguments:
+      parameters:
+        - name: image
+          value: "192.168.1.248:5000/dakota"
+        - name: image-tag
+          value: "testing"
+        - name: suites
+          value: "smoke,developer,system"
+        - name: variant
+          value: "dakota"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: dakota-commit-poller
+  namespace: argo
+  labels:
+    app.kubernetes.io/component: commit-poller
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  # Suspended until the physical exo-0 <-> exo-1 USB4 cable is connected.
+  suspend: true
+  schedules:
+    - "2-59/5 * * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  workflowMetadata:
+    labels:
+      bluefin.io/bst-workload: "true"
+      bluefin.io/bst-source: dakota
+  workflowSpec:
+    serviceAccountName: argo
+    entrypoint: poll-dakota
+    arguments:
+      parameters:
+        - name: repo
+          value: projectbluefin/dakota
+        - name: branch
+          value: testing
+        - name: state-key
+          value: sha-dakota-testing
+        - name: force
+          value: "false"
+    workflowTemplateRef:
+      name: bst-commit-poller
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: server-commit-poller
+  namespace: argo
+  labels:
+    app.kubernetes.io/component: commit-poller
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  # Suspended until the physical exo-0 <-> exo-1 USB4 cable is connected.
+  suspend: true
+  schedules:
+    - "2-59/15 * * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  workflowMetadata:
+    labels:
+      bluefin.io/bst-workload: "true"
+      bluefin.io/bst-source: bluefin-server
+  workflowSpec:
+    serviceAccountName: argo
+    entrypoint: poll-bluefin-server
+    arguments:
+      parameters:
+        - name: repo
+          value: projectbluefin/server
+        - name: branch
+          value: main
+        - name: state-key
+          value: sha-bluefin-server-main
+        - name: force
+          value: "false"
+    workflowTemplateRef:
+      name: bst-commit-poller

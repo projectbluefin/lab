@@ -221,6 +221,11 @@ spec:
                 # gnome-build-meta and freedesktop-sdk junction projects use the lab
                 # cache too; only remote execution is per (toplevel) project.
                 PROJECT_NAME=$(awk -F': *' '/^name:/{print $2; exit}' project.conf | tr -d '\r')
+                if [[ "${PROJECT_NAME}" == "fsdk-containers" && -f elements/freedesktop-sdk.bst && ! -f include/fsdk-version.yml ]]; then
+                  FSDK_VERSION=$(grep -E '^\s*ref:' elements/freedesktop-sdk.bst | head -1 | sed -E 's/.*freedesktop-sdk-//; s/-[0-9]+-g[0-9a-f]+$//')
+                  mkdir -p include
+                  printf 'fsdk-version: "%s"\n' "${FSDK_VERSION}" > include/fsdk-version.yml
+                fi
                 printf 'projects:\n  %s:\n' "${PROJECT_NAME}" >> "${BST_CONF}"
                 if [[ -n "${UPSTREAM_CACHE}" ]]; then
                   LAB_CONN=$(cat <<'CONN'

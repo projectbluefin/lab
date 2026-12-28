@@ -197,11 +197,11 @@ def test_buildgrid_worker_and_buildbarn_resources_tuned():
     worker_doc = next(d for d in bg_docs if d["kind"] in ("DaemonSet", "StatefulSet") and d["metadata"]["name"] == "worker")
     script = worker_doc["spec"]["template"]["spec"]["containers"][0]["args"][0]
     assert "--protect-session-blobs" not in script
+    assert "--preserve-update-bot-session" not in script
     for flag in (
         "ulimit -n 262144",
         "--findmissingblobs-cache-ttl=300",
         "--ac-validation-cache-ttl=300",
-        "--preserve-update-bot-session",
     ):
         assert flag in script
 

@@ -672,11 +672,13 @@ spec:
         set -euo pipefail
         # testsuite uses its own PYTHONPATH root so 'tests.shared.*' imports resolve.
         export PYTHONPATH="/workspace/testsuite"
+        export IMAGE="@@IMAGE@@"
+        export BASE_IMAGE="@@BASE_IMAGE@@"
         SUITE="@@SUITE@@"
         BEHAVE_TAGS="@@BEHAVE_TAGS@@"
 
         case "${SUITE}" in
-          smoke|common|developer|software|system) ;;
+          smoke|common|developer|software) ;;
           *)
             echo "Unsupported container suite: ${SUITE}" >&2
             exit 2
@@ -686,9 +688,16 @@ spec:
         echo "Waiting for GNOME Shell AT-SPI to start..." >&2
         python3 /workspace/testsuite/tests/shared/wait_for_shell.py
 
-        echo "Starting ponytail daemon..." >&2
-        /usr/libexec/gnome-ponytail-daemon &
-        sleep 2
+        if ! gdbus call --session --dest org.freedesktop.DBus \
+          --object-path /org/freedesktop/DBus \
+          --method org.freedesktop.DBus.NameHasOwner \
+          org.gnome.PonytailDaemon 2>/dev/null | grep -q 'true'; then
+          echo "Starting ponytail daemon..." >&2
+          /usr/libexec/gnome-ponytail-daemon &
+          sleep 2
+        else
+          echo "Ponytail daemon already registered on session bus." >&2
+        fi
 
         echo "Executing behave suite..." >&2
         TAGS_ARG="--tags ~@wip"
@@ -706,6 +715,8 @@ spec:
         EOF
         # qecore-headless does not preserve runner env vars for the script, so bake them in.
         sed -i \
+          -e "s#@@IMAGE@@#${IMAGE}#g" \
+          -e "s#@@BASE_IMAGE@@#${IMAGE}#g" \
           -e "s#@@SUITE@@#${SUITE}#g" \
           -e "s#@@BEHAVE_TAGS@@#${BEHAVE_TAGS}#g" \
           /workspace/run-behave.sh

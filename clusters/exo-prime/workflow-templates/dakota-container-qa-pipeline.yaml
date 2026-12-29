@@ -129,8 +129,8 @@ spec:
         # Identity checks
         check "os-release declares Bluefin Dakota" \
           grep -q 'ID="bluefin-dakota"' /etc/os-release
-        check "os-release IMAGE_NAME is dakota" \
-          grep -q 'IMAGE_NAME="dakota"' /etc/os-release
+        check "os-release IMAGE_NAME is ${VARIANT}" \
+          grep -q "IMAGE_NAME=\"${VARIANT}\"" /etc/os-release
 
         # Tooling checks
         check "podman is installed" command -v podman

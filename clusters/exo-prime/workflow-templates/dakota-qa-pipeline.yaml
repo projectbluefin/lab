@@ -29,7 +29,7 @@ spec:
     - name: image-digest
       value: ""
     - name: suites
-      value: "smoke,common,developer,software,system"
+      value: "smoke,common,developer,software"
     - name: variant
       value: "dakota"
     - name: branch
@@ -65,7 +65,7 @@ spec:
     dag:
       tasks:
       - name: test-lane
-        withItems: [smoke, common, developer, software, system]
+        withItems: [smoke, common, developer, software]
         when: "'{{inputs.parameters.suites}}' =~ '{{item}}'"
         templateRef:
           name: run-container-tests

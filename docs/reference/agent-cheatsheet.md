@@ -21,7 +21,7 @@ SSH** to `exo-prime`, `exo-0`, or `exo-1`.
 
 ## Argo CD Immediate Sync
 
-`timeout.reconciliation` is `3600s` with a `24h` repo cache, so pushes do not
+`timeout.reconciliation` is `21600s` with a `24h` repo cache, so pushes do not
 sync within minutes. After pushing to `main`:
 
 ```bash

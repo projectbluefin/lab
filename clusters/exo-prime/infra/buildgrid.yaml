@@ -43,6 +43,7 @@ metadata:
 spec:
   serviceName: database
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: buildgrid-database
@@ -59,6 +60,7 @@ spec:
       containers:
         - name: postgres
           image: 192.168.1.248:5000/buildgrid/buildgrid-postgres@sha256:d72af919b13b6628a0b55e2cb5462f168306da4ab3598e1440bfc01bd8438809
+          args: ["postgres", "-c", "max_connections=200"]
           env:
             - name: POSTGRES_USER
               value: bgd
@@ -312,6 +314,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: buildgrid-controller
@@ -414,6 +417,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: buildgrid-bots
@@ -567,6 +571,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   replicas: 2
+  revisionHistoryLimit: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -663,6 +668,7 @@ metadata:
 spec:
   serviceName: worker
   replicas: 2
+  revisionHistoryLimit: 2
   podManagementPolicy: Parallel
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain

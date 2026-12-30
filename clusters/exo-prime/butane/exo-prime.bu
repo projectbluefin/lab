@@ -130,6 +130,12 @@ storage:
           Table=main
           Priority=5208
 
+          # Keep control-plane LAN replies (e.g. kube-apiserver 192.168.1.104:6443) symmetric via main table
+          [RoutingPolicyRule]
+          From=192.168.1.104/32
+          Table=main
+          Priority=5208
+
           # Route peer PodCIDR via table 40 over USB4
           [RoutingPolicyRule]
           To=10.244.1.0/24

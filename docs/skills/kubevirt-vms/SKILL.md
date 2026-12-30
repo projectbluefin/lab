@@ -9,7 +9,7 @@ description: >
 
 Source of truth:
 [`clusters/exo-prime/apps/kubevirt.yaml`](../../../clusters/exo-prime/apps/kubevirt.yaml)
-(`v1.8.2`, `host-passthrough`, feature gates `HostDisk`,
+(`v1.10.0`, `host-passthrough`, feature gates `HostDisk`,
 `ExperimentalIgnitionSupport`, `Sidecar`; no CDI),
 [`bluefin-server-boot-test.yaml`](../../../clusters/exo-prime/workflow-templates/bluefin-server-boot-test.yaml),
 [`dakota-vm-boot-test.yaml`](../../../clusters/exo-prime/workflow-templates/dakota-vm-boot-test.yaml),

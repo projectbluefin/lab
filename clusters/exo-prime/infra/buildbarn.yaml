@@ -208,7 +208,7 @@ spec:
     whenScaled: Retain
   podManagementPolicy: OrderedReady
   replicas: 2
-  revisionHistoryLimit: 10
+  revisionHistoryLimit: 2
   serviceName: storage
   selector:
     matchLabels:
@@ -359,6 +359,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   replicas: 2
+  revisionHistoryLimit: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -457,6 +458,7 @@ metadata:
     app.kubernetes.io/part-of: lab
 spec:
   replicas: 2
+  revisionHistoryLimit: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:

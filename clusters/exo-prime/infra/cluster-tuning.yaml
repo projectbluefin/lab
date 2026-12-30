@@ -9,6 +9,84 @@ metadata:
     app.kubernetes.io/part-of: argocd
 data:
   timeout.reconciliation: "21600s"
+  resource.exclusions: |
+    ### Network resources created by the Kubernetes control plane
+    - apiGroups:
+      - ''
+      - discovery.k8s.io
+      kinds:
+      - Endpoints
+      - EndpointSlice
+    ### High-churn events and leases
+    - apiGroups:
+      - ''
+      - events.k8s.io
+      kinds:
+      - Event
+    - apiGroups:
+      - coordination.k8s.io
+      kinds:
+      - Lease
+    ### Internal Kubernetes Authz/Authn resources
+    - apiGroups:
+      - authentication.k8s.io
+      - authorization.k8s.io
+      kinds:
+      - SelfSubjectReview
+      - TokenReview
+      - LocalSubjectAccessReview
+      - SelfSubjectAccessReview
+      - SelfSubjectRulesReview
+      - SubjectAccessReview
+    ### Intermediate Certificate Request resources
+    - apiGroups:
+      - certificates.k8s.io
+      kinds:
+      - CertificateSigningRequest
+    - apiGroups:
+      - cert-manager.io
+      kinds:
+      - CertificateRequest
+    ### Cilium internal resources
+    - apiGroups:
+      - cilium.io
+      kinds:
+      - CiliumIdentity
+      - CiliumEndpoint
+      - CiliumEndpointSlice
+    ### Kyverno intermediate and reporting resources
+    - apiGroups:
+      - kyverno.io
+      - reports.kyverno.io
+      - wgpolicyk8s.io
+      kinds:
+      - PolicyReport
+      - ClusterPolicyReport
+      - EphemeralReport
+      - ClusterEphemeralReport
+      - AdmissionReport
+      - ClusterAdmissionReport
+      - BackgroundScanReport
+      - ClusterBackgroundScanReport
+      - UpdateRequest
+    ### Ephemeral Argo Workflows & KubeVirt runtime/catalog objects not managed by Argo CD
+    - apiGroups:
+      - argoproj.io
+      kinds:
+      - Workflow
+      - WorkflowTaskResult
+      - WorkflowTaskSet
+      - WorkflowArtifactGCTask
+    - apiGroups:
+      - instancetype.kubevirt.io
+      kinds:
+      - VirtualMachineClusterInstancetype
+      - VirtualMachineClusterPreference
+    - apiGroups:
+      - kubevirt.io
+      kinds:
+      - VirtualMachineInstance
+      - VirtualMachineInstanceMigration
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -32,3 +110,41 @@ data:
   enable-local-redirect-policy: "true"
   enable-l7-proxy: "false"
   external-envoy-proxy: "false"
+  enable-ipv6-masquerade: "false"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workflow-controller-configmap
+  namespace: argo
+  labels:
+    app.kubernetes.io/part-of: argo
+data:
+  workflowDefaults: |
+    spec:
+      activeDeadlineSeconds: 7200
+      parallelism: 10
+      ttlStrategy:
+        secondsAfterCompletion: 172800
+        secondsAfterSuccess: 172800
+        secondsAfterFailure: 259200
+      podGC:
+        strategy: OnWorkflowCompletion
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-application-controller
+  namespace: argocd
+  labels:
+    app.kubernetes.io/component: application-controller
+    app.kubernetes.io/name: argocd-application-controller
+    app.kubernetes.io/part-of: argocd
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: argocd-application-controller
+  ports:
+    - name: metrics
+      port: 8082
+      targetPort: 8082

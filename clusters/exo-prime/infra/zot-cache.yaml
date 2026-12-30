@@ -52,7 +52,7 @@ data:
         "writeTimeout": "30m",
         "compat": ["docker2s2"]
       },
-      "log": { "level": "info" },
+      "log": { "level": "warn" },
       "extensions": {
         "metrics": {
           "enable": true,
@@ -226,6 +226,7 @@ metadata:
     app.kubernetes.io/component: registry-cache
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   strategy:
     type: Recreate
   selector:
@@ -255,7 +256,7 @@ spec:
               path: /v2/
               port: 5000
             initialDelaySeconds: 5
-            periodSeconds: 10
+            periodSeconds: 30
           resources:
             requests:
               cpu: "100m"

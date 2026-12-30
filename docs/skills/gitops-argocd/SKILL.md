@@ -12,7 +12,7 @@ Source of truth: [`clusters/exo-prime/apps/`](../../../clusters/exo-prime/apps/)
 `lab-workflows`) and
 [`cluster-tuning.yaml`](../../../clusters/exo-prime/infra/cluster-tuning.yaml).
 
-- **Long reconcile interval:** `timeout.reconciliation` is `3600s` and
+- **Long reconcile interval:** `timeout.reconciliation` is `21600s` and
   `reposerver.*.cache.expiration` is `24h`. Pushes do not auto-sync quickly —
   run `just argocd-sync` or
   `kubectl -n argocd annotate application <app> argocd.argoproj.io/refresh=hard --overwrite`.

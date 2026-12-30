@@ -278,7 +278,9 @@ spec:
             fi
           done < <(find "$W/extract/usr" \( -type f -o -type l \) -print0)
           test "$collisions" -eq 0 || { echo "ERROR: $collisions /usr collisions" >&2; exit 1; }
-          cp -a "$W/extract/usr/." /usr/
+          echo "GL/default/OpenCL target:"
+          ls -ld /usr/lib/x86_64-linux-gnu/GL/default/OpenCL 2>&1 || true
+          tar -C "$W/extract/usr" -cf - . | tar -C /usr --keep-directory-symlink -xf -
           ldconfig
           export DEVICE_LIB_PATH=/usr/lib/amdgcn/bitcode
 

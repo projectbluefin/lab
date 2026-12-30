@@ -50,7 +50,13 @@ storage:
         inline: |
           [Feature]
           Enabled=true
-    # shortcut: enable amdgpu feature via updatectl once feat/exo-cluster-amdgpu-cilium releases
+    - path: /etc/sysupdate.d/amd-gpu.feature.d/50-homelab.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [Feature]
+          Enabled=true
     - path: /etc/modprobe.d/strix-halo.conf
       mode: 0644
       overwrite: true

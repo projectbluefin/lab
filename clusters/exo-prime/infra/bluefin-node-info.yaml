@@ -256,9 +256,10 @@ data:
                     or kv.get("SYSEXT_LEVEL")
                     or "merged"
                 )
-                lkey = SYSEXT_PREFIX + sanitize_label_name(raw_name)
+                name = raw_name[: -(len(ver) + 1)] if raw_name.endswith(f"_{ver}") else raw_name
+                lkey = SYSEXT_PREFIX + sanitize_label_name(name)
                 labels[lkey] = ver if valid_label_value(ver) else "merged"
-                items.append(f"{raw_name}={ver}")
+                items.append(f"{name}={ver}")
         return labels, ",".join(items)
 
 

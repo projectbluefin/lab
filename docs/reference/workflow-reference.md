@@ -26,13 +26,12 @@ the linked YAML files under [`clusters/exo-prime/`](../../clusters/exo-prime/).
 | [`run-container-tests`](../../clusters/exo-prime/workflow-templates/run-container-tests.yaml) | Library: leaf nested systemd/Wayland behave runner | `ghost-container-qa` | — |
 | [`zot-candidate-lifecycle`](../../clusters/exo-prime/workflow-templates/zot-candidate-lifecycle.yaml) | Preflight + digest-verified `:testing` promotion | — | `run-zot-promotion` |
 
-## CronWorkflows (7, UTC)
+## CronWorkflows (6, UTC)
 
 Defined in [`clusters/exo-prime/infra/cron-workflows.yaml`](../../clusters/exo-prime/infra/cron-workflows.yaml):
 
 | Name | Schedule | State | Target |
 |---|---|---|---|
-| `amd-sysext-release-poller` | `0 9 * * *` | Active | Pull-based `amd-sysext-live-test` on new `castrojo/dakota-amd-rocm` release |
 | `orphan-pod-gc` | `0 */6 * * *` | Active | Delete Unknown, >3h terminal, and orphan pods |
 | `orphan-vm-cleanup` | `0 */6 * * *` | Active | Delete KubeVirt VMs with missing/finished owner |
 | `nightly-dakota` | `0 3 * * *` | Active | `dakota-qa-pipeline` on `192.168.1.248:5000/dakota:testing` digest change |

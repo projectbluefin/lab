@@ -7,7 +7,7 @@ the linked YAML files under [`clusters/exo-prime/`](../../clusters/exo-prime/).
 
 | Template | Role | Semaphore | `just` recipe |
 |---|---|---|---|
-| [`amd-sysext-live-test`](../../clusters/exo-prime/workflow-templates/amd-sysext-live-test.yaml) | Pull-based live AMD ROCm sysext QA (Strix Halo `gfx1151` GPU + HIPRTC + optional booted VM) | `amd-sysext-gpu` / `dakota-vm-boot` | `test-amd-sysext` |
+| [`amd-sysext-live-test`](../../clusters/exo-prime/workflow-templates/amd-sysext-live-test.yaml) | Pull-based live AMD ROCm sysext QA (Strix Halo `gfx1151` GPU + HIPRTC + container workload doc smoke tests + optional booted VM) | `amd-sysext-gpu` / `dakota-vm-boot` | `test-amd-sysext` |
 | [`bluefin-server-boot-test`](../../clusters/exo-prime/workflow-templates/bluefin-server-boot-test.yaml) | KubeVirt DDI installer VM boot test | — | — |
 | [`bluefin-server-build-pipeline`](../../clusters/exo-prime/workflow-templates/bluefin-server-build-pipeline.yaml) | Bluefin Server BST RE build (`:latest`) | `bst-build` / `bst-cache-warm` | `run-bluefin-server-build` |
 | [`bootc-migrate-e2e`](../../clusters/exo-prime/workflow-templates/bootc-migrate-e2e.yaml) | L1 KVM UEFI/TPM2 `bootc-migrate` E2E | `bootc-migrate-e2e` | — |

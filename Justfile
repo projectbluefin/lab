@@ -138,11 +138,12 @@ run-bluefin-server-build ref="main" repo="https://github.com/projectbluefin/serv
 
 # Run live AMD ROCm sysext QA on exo's Strix Halo nodes (pull-based; zero exo dep in sysext repo)
 # Usage: just test-amd-sysext
-# Usage: just test-amd-sysext v2026.12.30.1 false
-test-amd-sysext tag="latest" run_vm="true":
+# Usage: just test-amd-sysext v2026.12.30.1 false true
+test-amd-sysext tag="latest" run_vm="true" run_docs="true":
     argo submit --from workflowtemplate/amd-sysext-live-test \
       -p release-tag={{ tag }} \
       -p run-vm-boot={{ run_vm }} \
+      -p run-workload-docs={{ run_docs }} \
       -n {{ argo_ns }} --watch
 
 # ── Validation ───────────────────────────────────────────────────────────────

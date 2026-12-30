@@ -10,7 +10,8 @@ metadata:
       Release DDI with zero exo dependency in the upstream sysext repository,
       verifies GPG + SHA-256 + dm-verity signatures, runs live hardware GPU
       checks (including unprivileged /dev/kfd mode 0666 amd-smi verification and
-      HIPRTC + HIP runtime compute execution), and optionally boots a full
+      HIPRTC + HIP runtime compute execution), executes live container workload
+      doc smoke checks on Strix Halo (gfx1151), and optionally boots a full
       Dakota QEMU/KVM VM to test end-user systemd-sysupdate + signed sysext merge.
   labels:
     app.kubernetes.io/component: qa-pipeline
@@ -58,6 +59,14 @@ spec:
         value: 192.168.1.248:5000/dakota:testing
       - name: run-vm-boot
         value: "true"
+      - name: run-workload-docs
+        value: "true"
+
+  volumes:
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Gi
 
   templates:
     - name: qa
@@ -74,6 +83,34 @@ spec:
                   value: "{{tasks.resolve-release.outputs.parameters.tag}}"
                 - name: release-url
                   value: "{{tasks.resolve-release.outputs.parameters.release-url}}"
+          - name: docs-rocm-dev-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-rocm-dev-smoke
+          - name: docs-pytorch-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-pytorch-smoke
+          - name: docs-onnxruntime-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-onnxruntime-smoke
+          - name: docs-jax-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-jax-smoke
+          - name: docs-vllm-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-vllm-smoke
+          - name: docs-llama-cpp-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-llama-cpp-smoke
+          - name: docs-unsloth-smoke
+            depends: live-gpu-test.Succeeded
+            when: "'{{workflow.parameters.run-workload-docs}}' == 'true'"
+            template: docs-unsloth-smoke
           - name: booted-vm-sysext-test
             depends: resolve-release.Succeeded
             when: "'{{workflow.parameters.run-vm-boot}}' == 'true'"
@@ -318,6 +355,28 @@ spec:
           amdgpu_top --dump | head -n 30 || true
           test -s /usr/share/doc/amd-rocm/index.html
           test "$(find /usr/share/doc/amd-rocm/runbooks -name '*.md' | wc -l)" -ge 20
+          python3 - <<'PY'
+          import pathlib, re, sys
+          bad = []
+          for p in sorted(pathlib.Path("/usr/share/doc/amd-rocm/runbooks").rglob("*.md")):
+              for m in re.finditer(r"```(?:bash|sh)[^\n]*\n(.*?)```", p.read_text(encoding="utf-8"), re.S):
+                  code = m.group(1)
+                  joined = re.sub(r"\\\n[ \t]*", " ", code)
+                  for ln in joined.splitlines():
+                      s = ln.strip()
+                      if (
+                          re.match(r"^podman\s+run\b", s)
+                          and re.search(r"<<-?\s*['\"]?[A-Za-z_][A-Za-z0-9_]*['\"]?\s*$", s)
+                          and not re.search(r"(?:^|\s)(?:--interactive(?:=true)?|-[a-zA-Z]*i[a-zA-Z]*)(?=\s|$)", s)
+                      ):
+                          bad.append(f"{p}: podman run heredoc missing -i")
+                  if re.search(r"\bpython3?\s+-\s*<<", joined) and "@triton.jit" in code:
+                      bad.append(f"{p}: @triton.jit inside python3 - << stdin")
+          if bad:
+              print("\n".join(bad), file=sys.stderr)
+              sys.exit(1)
+          print("Runbook static guards OK (podman -i, triton file)")
+          PY
           test -f /usr/share/ublue-os/homebrew/preinstall.d/amd-rocm.Brewfile
           test -f /usr/share/amd-rocm/quadlets/amd-device-metrics-exporter.container
           amd-rocm-status
@@ -391,3 +450,307 @@ spec:
           hip.hipModuleUnload(mod)
           PY
           echo "LIVE_GPU_TEST_PASSED"
+
+    - name: docs-rocm-dev-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      script:
+        image: docker.io/rocm/dev-ubuntu-26.04:7.14.1-full
+        command: [bash]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 4Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 8Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+        source: |
+          set -euo pipefail
+          amd-smi list
+          rocminfo | grep -E 'Marketing Name:|Name:\s+gfx' | head -n 10
+          cat > /tmp/saxpy.hip <<'EOF'
+          #include <cmath>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <vector>
+          #include <hip/hip_runtime.h>
+
+          __global__ void saxpy(int n, float a, const float *x, float *y) {
+            int i = blockIdx.x * blockDim.x + threadIdx.x;
+            if (i < n) y[i] = a * x[i] + y[i];
+          }
+
+          int main() {
+            auto ck = [](hipError_t e) {
+              if (e != hipSuccess) {
+                std::fprintf(stderr, "HIP error: %s\n", hipGetErrorString(e));
+                std::exit(1);
+              }
+            };
+            const int n = 1 << 16;
+            std::vector<float> hx(n, 1.0f), hy(n, 2.0f);
+            float *dx = nullptr, *dy = nullptr;
+            ck(hipMalloc(&dx, n * sizeof(float)));
+            ck(hipMalloc(&dy, n * sizeof(float)));
+            ck(hipMemcpy(dx, hx.data(), n * sizeof(float), hipMemcpyHostToDevice));
+            ck(hipMemcpy(dy, hy.data(), n * sizeof(float), hipMemcpyHostToDevice));
+            hipLaunchKernelGGL(saxpy, dim3((n + 255) / 256), dim3(256), 0, 0, n, 2.0f, dx, dy);
+            ck(hipDeviceSynchronize());
+            ck(hipMemcpy(hy.data(), dy, n * sizeof(float), hipMemcpyDeviceToHost));
+            ck(hipFree(dx));
+            ck(hipFree(dy));
+            float max_err = 0.0f;
+            for (int i = 0; i < n; ++i) max_err = std::fmax(max_err, std::fabs(hy[i] - 4.0f));
+            printf("HIP SAXPY max error: %f\n", max_err);
+            return max_err < 1e-5f ? 0 : 1;
+          }
+          EOF
+          hipcc -O2 -Wl,-rpath,/opt/rocm/lib /tmp/saxpy.hip -o /tmp/saxpy
+          /tmp/saxpy
+          ARCH="$(rocm_agent_enumerator | grep -m1 "^gfx")"
+          cat > /tmp/omp_check.cpp <<EOF
+          #include <cstdio>
+          #include <omp.h>
+          int main() {
+            int n = 1024, sum = 0;
+            #pragma omp target teams distribute parallel for map(tofrom:sum) reduction(+:sum)
+            for (int i = 0; i < n; ++i) sum += 1;
+            printf("OpenMP offload (%s) sum=%d\n", "${ARCH}", sum);
+            return sum == n ? 0 : 1;
+          }
+          EOF
+          /opt/rocm/llvm/bin/amdclang++ -O2 -fopenmp --offload-arch="$ARCH" /tmp/omp_check.cpp -o /tmp/omp_check
+          /tmp/omp_check
+          command -v hipify-perl && command -v hipify-clang
+          command -v rocprofv3 && rocprofv3 --version
+
+    - name: docs-pytorch-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      script:
+        image: docker.io/rocm/pytorch:rocm7.14.1_ubuntu26.04_py3.14_pytorch_release_2.12.0
+        command: [bash]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 8Gi
+            ephemeral-storage: 8Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 20Gi
+            ephemeral-storage: 30Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+        source: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import time, torch
+          assert torch.cuda.is_available(), "ROCm HIP device not available"
+          print("PyTorch:", torch.__version__, "HIP:", torch.version.hip)
+          print("GPU:", torch.cuda.get_device_name(0))
+          dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+          a = torch.randn(2048, 2048, device="cuda", dtype=dtype)
+          b = torch.randn(2048, 2048, device="cuda", dtype=dtype)
+          torch.cuda.synchronize()
+          t0 = time.perf_counter()
+          c = a @ b
+          torch.cuda.synchronize()
+          dt = (time.perf_counter() - t0) * 1000
+          print(f"{dtype} 2048x2048 matmul OK in {dt:.2f} ms (shape={tuple(c.shape)})")
+          EOF
+          TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1 python3 - <<'EOF'
+          import torch, torch.nn.functional as F
+          assert torch.cuda.is_available(), "ROCm GPU unavailable"
+          q = torch.randn(1, 8, 256, 64, device="cuda", dtype=torch.float16)
+          k = torch.randn_like(q)
+          v = torch.randn_like(q)
+          out = F.scaled_dot_product_attention(q, k, v)
+          torch.cuda.synchronize()
+          print("ROCm SDPA multimodal smoke OK:", tuple(out.shape), "HIP:", torch.version.hip)
+          EOF
+          cat > /tmp/triton_add.py <<'EOF'
+          import torch, triton, triton.language as tl
+
+          @triton.jit
+          def add_kernel(x_ptr, y_ptr, out_ptr, n_elements, BLOCK: tl.constexpr):
+              pid = tl.program_id(0)
+              offs = pid * BLOCK + tl.arange(0, BLOCK)
+              mask = offs < n_elements
+              tl.store(out_ptr + offs, tl.load(x_ptr + offs, mask=mask) + tl.load(y_ptr + offs, mask=mask), mask=mask)
+
+          n = 1 << 20
+          x = torch.rand(n, device="cuda", dtype=torch.float16)
+          y = torch.rand(n, device="cuda", dtype=torch.float16)
+          out = torch.empty_like(x)
+          add_kernel[(triton.cdiv(n, 1024),)](x, y, out, n, BLOCK=1024)
+          print(f"Triton {triton.__version__} (ROCm) vector add OK (max_err={(out - (x + y)).abs().max().item()})")
+          EOF
+          python3 /tmp/triton_add.py
+
+    - name: docs-onnxruntime-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      script:
+        image: docker.io/rocm/onnxruntime:rocm7.2.4_ub24.04_ort1.23_torch2.10.0
+        command: [bash]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 16Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+        source: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import onnxruntime as ort
+          providers = ort.get_available_providers()
+          print("ONNX Runtime:", ort.__version__)
+          print("Available providers:", providers)
+          assert any(p in providers for p in ("ROCMExecutionProvider", "MIGraphXExecutionProvider")), providers
+          EOF
+
+    - name: docs-jax-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      script:
+        image: docker.io/rocm/jax:rocm10.2.0_ubuntu26.04_py3.14_jax_release_0.11.2
+        command: [bash]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 16Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+        source: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import jax, jax.numpy as jnp
+          devs = jax.devices()
+          print("JAX:", jax.__version__, "Devices:", devs)
+          assert any(d.platform == "gpu" for d in devs), f"No ROCm GPU device found: {devs}"
+          x = jnp.ones((1024, 1024), dtype=jnp.float32)
+          print("JAX matmul sum:", float((x @ x).sum()))
+          EOF
+
+    - name: docs-vllm-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      container:
+        image: docker.io/vllm/vllm-openai-rocm:v0.33.0-rocm72
+        command: ["python3"]
+        args:
+          - "-c"
+          - "import torch, vllm; assert torch.cuda.is_available(); print('vLLM', vllm.__version__, 'HIP:', torch.version.hip, 'GPU:', torch.cuda.get_device_name(0))"
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 16Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+
+    - name: docs-llama-cpp-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      container:
+        image: ghcr.io/ggml-org/llama.cpp:server-rocm
+        args: ["--version"]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 4Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+
+    - name: docs-unsloth-smoke
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      script:
+        image: docker.io/unsloth/unsloth-rocm:latest # tag-lint-ignore
+        command: [bash]
+        resources:
+          requests:
+            amd.com/gpu: "1"
+            cpu: "2"
+            memory: 8Gi
+          limits:
+            amd.com/gpu: "1"
+            cpu: "4"
+            memory: 20Gi
+        volumeMounts:
+          - name: dshm
+            mountPath: /dev/shm
+        source: |
+          set -euo pipefail
+          /usr/local/bin/unsloth-entrypoint-rocm python3 - <<'EOF'
+          import torch, unsloth
+          from trl import GRPOConfig, GRPOTrainer
+          print("Unsloth:", unsloth.__version__, "HIP:", torch.version.hip, "GPU:", torch.cuda.get_device_name(0))
+          print("GRPO ready:", GRPOTrainer.__name__, GRPOConfig.__name__)
+          EOF

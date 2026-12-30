@@ -3,10 +3,11 @@
 Index of all Argo resources. Parameter defaults and resource profiles live in
 the linked YAML files under [`clusters/exo-prime/`](../../clusters/exo-prime/).
 
-## WorkflowTemplates (17)
+## WorkflowTemplates (18)
 
 | Template | Role | Semaphore | `just` recipe |
 |---|---|---|---|
+| [`amd-sysext-live-test`](../../clusters/exo-prime/workflow-templates/amd-sysext-live-test.yaml) | Pull-based live AMD ROCm sysext QA (Strix Halo `gfx1151` GPU + HIPRTC + optional booted VM) | `amd-sysext-gpu` / `dakota-vm-boot` | `test-amd-sysext` |
 | [`bluefin-server-boot-test`](../../clusters/exo-prime/workflow-templates/bluefin-server-boot-test.yaml) | KubeVirt DDI installer VM boot test | — | — |
 | [`bluefin-server-build-pipeline`](../../clusters/exo-prime/workflow-templates/bluefin-server-build-pipeline.yaml) | Bluefin Server BST RE build (`:latest`) | `bst-build` / `bst-cache-warm` | `run-bluefin-server-build` |
 | [`bootc-migrate-e2e`](../../clusters/exo-prime/workflow-templates/bootc-migrate-e2e.yaml) | L1 KVM UEFI/TPM2 `bootc-migrate` E2E | `bootc-migrate-e2e` | — |
@@ -25,12 +26,13 @@ the linked YAML files under [`clusters/exo-prime/`](../../clusters/exo-prime/).
 | [`run-container-tests`](../../clusters/exo-prime/workflow-templates/run-container-tests.yaml) | Library: leaf nested systemd/Wayland behave runner | `ghost-container-qa` | — |
 | [`zot-candidate-lifecycle`](../../clusters/exo-prime/workflow-templates/zot-candidate-lifecycle.yaml) | Preflight + digest-verified `:testing` promotion | — | `run-zot-promotion` |
 
-## CronWorkflows (6, UTC)
+## CronWorkflows (7, UTC)
 
 Defined in [`clusters/exo-prime/infra/cron-workflows.yaml`](../../clusters/exo-prime/infra/cron-workflows.yaml):
 
 | Name | Schedule | State | Target |
 |---|---|---|---|
+| `amd-sysext-release-poller` | `0 9 * * *` | Active | Pull-based `amd-sysext-live-test` on new `castrojo/dakota-amd-rocm` release |
 | `orphan-pod-gc` | `0 */6 * * *` | Active | Delete Unknown, >3h terminal, and orphan pods |
 | `orphan-vm-cleanup` | `0 */6 * * *` | Active | Delete KubeVirt VMs with missing/finished owner |
 | `nightly-dakota` | `0 3 * * *` | Active | `dakota-qa-pipeline` on `192.168.1.248:5000/dakota:testing` digest change |
@@ -41,7 +43,7 @@ Defined in [`clusters/exo-prime/infra/cron-workflows.yaml`](../../clusters/exo-p
 ## Semaphores & Priority Classes
 
 - **Semaphores** ([`workflow-semaphores.yaml`](../../clusters/exo-prime/infra/workflow-semaphores.yaml)):
-  `bst-build: 2`, `bst-cache-warm: 1`, `ghost-container-qa: 6`, `dakota-vm-boot: 1`, `bootc-migrate-e2e: 2`.
+  `bst-build: 2`, `bst-cache-warm: 1`, `ghost-container-qa: 6`, `dakota-vm-boot: 1`, `bootc-migrate-e2e: 2`, `amd-sysext-gpu: 1`.
 - **PriorityClasses**: `bst-build` (`1500000`, [`bst-build-priorityclass.yaml`](../../clusters/exo-prime/infra/bst-build-priorityclass.yaml)) > `lab-test-vm` (`1000000`, [`argo-rbac.yaml`](../../clusters/exo-prime/infra/argo-rbac.yaml)), `llm-d-preempt` (`1000000`, [`llm-d.yaml`](../../clusters/exo-prime/infra/llm-d.yaml)).
 
 ## Key Contracts

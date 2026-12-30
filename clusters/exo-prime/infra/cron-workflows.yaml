@@ -414,3 +414,127 @@ spec:
           value: "false"
     workflowTemplateRef:
       name: bst-commit-poller
+---
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: amd-sysext-release-poller
+  namespace: argo
+  labels:
+    app.kubernetes.io/component: qa-pipeline
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  schedules:
+    - "0 9 * * *"
+  timezone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  workflowSpec:
+    serviceAccountName: argo
+    entrypoint: poll-release
+    podGC:
+      strategy: OnWorkflowCompletion
+    ttlStrategy:
+      secondsAfterSuccess: 86400
+      secondsAfterFailure: 604800
+    arguments:
+      parameters:
+        - name: repo
+          value: castrojo/dakota-amd-rocm
+        - name: component
+          value: amd-rocm
+        - name: state-key
+          value: amd-rocm
+        - name: force
+          value: "false"
+    templates:
+      - name: poll-release
+        dag:
+          tasks:
+            - name: check-release
+              template: check-release
+            - name: run-qa
+              depends: check-release.Succeeded
+              when: "{{tasks.check-release.outputs.parameters.changed}} == true"
+              templateRef:
+                name: amd-sysext-live-test
+                template: qa
+              arguments:
+                parameters:
+                  - name: repo
+                    value: "{{workflow.parameters.repo}}"
+                  - name: component
+                    value: "{{workflow.parameters.component}}"
+                  - name: release-tag
+                    value: "{{tasks.check-release.outputs.parameters.tag}}"
+            - name: record-tag
+              depends: run-qa.Succeeded
+              template: record-tag
+              arguments:
+                parameters:
+                  - name: tag
+                    value: "{{tasks.check-release.outputs.parameters.tag}}"
+      - name: check-release
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        outputs:
+          parameters:
+            - name: tag
+              valueFrom:
+                path: /tmp/tag.txt
+            - name: changed
+              valueFrom:
+                path: /tmp/changed.txt
+        script:
+          image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a # 26.08.6
+          imagePullPolicy: IfNotPresent
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          source: |
+            set -euo pipefail
+            REPO="{{workflow.parameters.repo}}"
+            KEY="{{workflow.parameters.state-key}}"
+            FORCE="{{workflow.parameters.force}}"
+            LATEST="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/${REPO}/releases/latest" | jq -r '.tag_name')"
+            test -n "$LATEST" && [ "$LATEST" != "null" ] || { echo "ERROR: empty tag for ${REPO}" >&2; exit 1; }
+            STORED="$(kubectl -n argo get configmap sysext-qa-state \
+              -o jsonpath="{.data.${KEY}}" 2>/dev/null || echo "")"
+            echo "Latest=${LATEST} Stored=${STORED:-<none>} Force=${FORCE}"
+            printf '%s' "$LATEST" > /tmp/tag.txt
+            if [ "$FORCE" = "true" ] || [ "$LATEST" != "$STORED" ]; then
+              printf 'true' > /tmp/changed.txt
+            else
+              printf 'false' > /tmp/changed.txt
+            fi
+      - name: record-tag
+        nodeSelector:
+          lab.projectbluefin.io/role: control-plane
+        inputs:
+          parameters:
+            - name: tag
+        script:
+          image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a # 26.08.6
+          imagePullPolicy: IfNotPresent
+          command: [bash]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          source: |
+            set -euo pipefail
+            KEY="{{workflow.parameters.state-key}}"
+            TAG="{{inputs.parameters.tag}}"
+            kubectl -n argo create configmap sysext-qa-state \
+              --from-literal="${KEY}=${TAG}" \
+              --dry-run=client -o yaml | kubectl apply -f -
+            echo "Recorded ${KEY}=${TAG} in argo/sysext-qa-state"

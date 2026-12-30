@@ -1,0 +1,391 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: amd-sysext-live-test
+  namespace: argo
+  annotations:
+    description: |
+      Pull-based live AMD ROCm sysext QA pipeline running on exo's Bluefin Server
+      Strix Halo (gfx1151) compute nodes. Downloads a published signed GitHub
+      Release DDI with zero exo dependency in the upstream sysext repository,
+      verifies GPG + SHA-256 + dm-verity signatures, runs live hardware GPU
+      checks (including unprivileged /dev/kfd mode 0666 amd-smi verification and
+      HIPRTC + HIP runtime compute execution), and optionally boots a full
+      Dakota QEMU/KVM VM to test end-user systemd-sysupdate + signed sysext merge.
+  labels:
+    app.kubernetes.io/component: qa-pipeline
+    app.kubernetes.io/part-of: bluefin-test-suite
+spec:
+  serviceAccountName: argo
+  podGC:
+    strategy: OnWorkflowCompletion
+    deleteDelayDuration: 1h
+  ttlStrategy:
+    secondsAfterSuccess: 604800
+    secondsAfterFailure: 1209600
+  activeDeadlineSeconds: 3600
+  metrics:
+    prometheus:
+      - name: lab_sysext_qa_completed_total
+        help: Completed live sysext QA workflows by component and status.
+        labels:
+          - key: component
+            value: "{{workflow.parameters.component}}"
+          - key: status
+            value: "{{workflow.status}}"
+        counter:
+          value: "1"
+      - name: lab_sysext_qa_duration_seconds
+        help: Live sysext QA workflow duration in seconds by component and status.
+        labels:
+          - key: component
+            value: "{{workflow.parameters.component}}"
+          - key: status
+            value: "{{workflow.status}}"
+        histogram:
+          buckets: [60, 180, 300, 600, 900, 1800, 3600]
+          value: "{{workflow.duration}}"
+  entrypoint: qa
+  arguments:
+    parameters:
+      - name: repo
+        value: castrojo/dakota-amd-rocm
+      - name: component
+        value: amd-rocm
+      - name: release-tag
+        value: latest
+      - name: dakota-image
+        value: 192.168.1.248:5000/dakota:testing
+      - name: run-vm-boot
+        value: "true"
+
+  templates:
+    - name: qa
+      dag:
+        tasks:
+          - name: resolve-release
+            template: resolve-release
+          - name: live-gpu-test
+            depends: resolve-release.Succeeded
+            template: live-gpu-test
+            arguments:
+              parameters:
+                - name: tag
+                  value: "{{tasks.resolve-release.outputs.parameters.tag}}"
+                - name: release-url
+                  value: "{{tasks.resolve-release.outputs.parameters.release-url}}"
+          - name: booted-vm-sysext-test
+            depends: resolve-release.Succeeded
+            when: "'{{workflow.parameters.run-vm-boot}}' == 'true'"
+            templateRef:
+              name: dakota-vm-boot-test
+              template: boot-test
+            arguments:
+              parameters:
+                - name: image
+                  value: "{{workflow.parameters.dakota-image}}"
+                - name: commands
+                  value: |
+                    set -euo pipefail
+                    RELEASE_URL="{{tasks.resolve-release.outputs.parameters.release-url}}"
+                    COMPONENT="{{workflow.parameters.component}}"
+                    echo "=== Booted Dakota VM sysext install test (${COMPONENT} {{tasks.resolve-release.outputs.parameters.tag}}) ==="
+                    grep -E '^(PRETTY_NAME|ID|IMAGE_ID|VERSION_ID)=' /etc/os-release
+                    uname -r
+                    install -d /etc/verity.d "/etc/sysupdate.${COMPONENT}.d" /etc/systemd
+                    curl -fsSL "${RELEASE_URL}/${COMPONENT}-sysext-verity.crt" -o "/etc/verity.d/${COMPONENT}-sysext-verity.crt"
+                    if [ -f /etc/systemd/import-pubring.gpg ] && [ ! -f /etc/systemd/import-pubring.pgp ]; then
+                      KEYRING=/etc/systemd/import-pubring.gpg
+                    else
+                      KEYRING=/etc/systemd/import-pubring.pgp
+                    fi
+                    curl -fsSL "${RELEASE_URL}/${COMPONENT}-sysext-gpg.pgp" >> "$KEYRING"
+                    curl -fsSL "${RELEASE_URL}/sysupdate.${COMPONENT}.component" -o "/etc/sysupdate.${COMPONENT}.component"
+                    curl -fsSL "${RELEASE_URL}/50-${COMPONENT}.transfer" -o "/etc/sysupdate.${COMPONENT}.d/50-${COMPONENT}.transfer"
+                    /usr/lib/systemd/systemd-sysupdate --component="${COMPONENT}" update
+                    systemctl enable --now systemd-sysext.service systemd-sysupdate-update.timer
+                    systemd-sysext --image-policy=root=signed refresh
+                    systemd-sysusers
+                    systemd-tmpfiles --create "/usr/lib/tmpfiles.d/${COMPONENT}.conf"
+                    udevadm control --reload-rules
+                    ldconfig
+                    systemctl enable --now lactd.service
+                    systemd-sysext status
+                    systemctl is-active lactd.service
+                    systemctl is-enabled systemd-sysupdate-update.timer
+                    test -f /etc/security/limits.d/99-amd-rocm-limits.conf
+                    grep -q 'MODE="0666"' /usr/lib/udev/rules.d/71-amd-rocm-kfd.rules
+                    amd-ctk version
+                    clinfo --version || true
+                    amd-rocm-status || true
+                    test -s /usr/share/doc/amd-rocm/index.html
+                    test "$(find /usr/share/doc/amd-rocm/runbooks -name '*.md' | wc -l)" -ge 20
+                    echo "=== Verifying clean unmerge ==="
+                    systemctl disable --now lactd.service
+                    systemd-sysext unmerge
+                    systemd-sysext refresh
+                    echo "BOOTED_VM_SYSEXT_TEST_PASSED"
+
+    - name: resolve-release
+      nodeSelector:
+        lab.projectbluefin.io/role: control-plane
+      outputs:
+        parameters:
+          - name: tag
+            valueFrom:
+              path: /tmp/tag.txt
+          - name: release-url
+            valueFrom:
+              path: /tmp/release-url.txt
+      script:
+        image: ghcr.io/projectbluefin/lab-runner:26.08@sha256:44acf5afb6a7f1f12a1ca00ec2e2d930c7a8e6d5dae520bc1b3bd2332a1a318a # 26.08.6
+        imagePullPolicy: IfNotPresent
+        command: [bash]
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        source: |
+          set -euo pipefail
+          REPO="{{workflow.parameters.repo}}"
+          REQ_TAG="{{workflow.parameters.release-tag}}"
+          if [ "$REQ_TAG" = "latest" ] || [ -z "$REQ_TAG" ]; then
+            API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+          else
+            API_URL="https://api.github.com/repos/${REPO}/releases/tags/${REQ_TAG}"
+          fi
+          TAG="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$API_URL" | jq -r '.tag_name')"
+          test -n "$TAG" && [ "$TAG" != "null" ] || { echo "ERROR: Could not resolve release tag for ${REPO} (${REQ_TAG})" >&2; exit 1; }
+          RELEASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+          printf '%s' "$TAG" > /tmp/tag.txt
+          printf '%s' "$RELEASE_URL" > /tmp/release-url.txt
+          echo "Resolved ${REPO} -> ${TAG} (${RELEASE_URL})"
+
+    - name: live-gpu-test
+      nodeSelector:
+        lab.projectbluefin.io/gpu-class: strix-halo
+      synchronization:
+        semaphores:
+          - configMapKeyRef:
+              name: workflow-semaphores
+              key: amd-sysext-gpu
+      inputs:
+        parameters:
+          - name: tag
+          - name: release-url
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 10Gi
+      script:
+        image: "{{workflow.parameters.dakota-image}}"
+        imagePullPolicy: IfNotPresent
+        command: [bash]
+        securityContext:
+          privileged: true
+          runAsUser: 0
+        resources:
+          requests:
+            cpu: "2"
+            memory: 4Gi
+            ephemeral-storage: 4Gi
+            amd.com/gpu: "1"
+          limits:
+            cpu: "4"
+            memory: 8Gi
+            ephemeral-storage: 10Gi
+            amd.com/gpu: "1"
+        volumeMounts:
+          - name: work
+            mountPath: /work
+        source: |
+          set -euo pipefail
+          TAG="{{inputs.parameters.tag}}"
+          RELEASE_URL="{{inputs.parameters.release-url}}"
+          COMPONENT="{{workflow.parameters.component}}"
+          W=/work
+          mkdir -p "$W/dl" "$W/mnt" "$W/extract"
+          cd "$W/dl"
+
+          echo "=== 1. Download & cryptographically verify ${COMPONENT} ${TAG} ==="
+          for f in \
+            "${COMPONENT}-x86-64.raw.zst" \
+            "SHA256SUMS" \
+            "SHA256SUMS.gpg" \
+            "${COMPONENT}-sysext-gpg.pgp" \
+            "${COMPONENT}-sysext-verity.crt"; do
+            curl -fsSL -o "$f" "${RELEASE_URL}/${f}"
+          done
+          gpgv --keyring "$W/dl/${COMPONENT}-sysext-gpg.pgp" SHA256SUMS.gpg SHA256SUMS
+          sha256sum -c <(grep "  ${COMPONENT}-x86-64.raw.zst$" SHA256SUMS)
+          zstd -dc "${COMPONENT}-x86-64.raw.zst" > "$W/sysext.raw"
+          systemd-dissect --validate "$W/sysext.raw"
+
+          echo "=== 2. Verify dm-verity CMS signature & extract root EROFS ==="
+          GPT_JSON="$(sfdisk -J "$W/sysext.raw")"
+          read -r SECTOR_SIZE ROOT_START ROOT_SIZE SIG_START SIG_SIZE < <(
+            python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["partitiontable"]
+          ss = data["sectorsize"]
+          root = sig = None
+          for p in data["partitions"]:
+              name = p.get("name", "")
+              if re.match(r"^root-(?!.*-verity)", name):
+                  root = (p["start"], p["size"])
+              elif re.match(r"^root-.*-verity-sig$", name):
+                  sig = (p["start"], p["size"])
+          assert root and sig, f"missing partitions: {root=} {sig=}"
+          print(ss, root[0], root[1], sig[0], sig[1])
+          ' <<< "$GPT_JSON"
+          )
+          dd if="$W/sysext.raw" of="$W/sig.raw" bs="$SECTOR_SIZE" skip="$SIG_START" count="$SIG_SIZE" status=none
+          python3 -c '
+          import base64, json, sys
+          obj = json.loads(open(sys.argv[1], "rb").read().rstrip(b"\x00"))
+          open(sys.argv[2], "wb").write(base64.b64decode(obj["signature"], validate=True))
+          open(sys.argv[3], "wb").write(obj["rootHash"].encode("ascii"))
+          ' "$W/sig.raw" "$W/sig.der" "$W/roothash.txt"
+          openssl cms -verify -binary -inform DER -in "$W/sig.der" \
+            -nointern -certfile "$W/dl/${COMPONENT}-sysext-verity.crt" \
+            -CAfile "$W/dl/${COMPONENT}-sysext-verity.crt" \
+            -no-CApath -no-CAstore -purpose any \
+            -content "$W/roothash.txt" -out /dev/null
+          echo "dm-verity CMS signature verified OK"
+
+          dd if="$W/sysext.raw" of="$W/root.erofs" bs="$SECTOR_SIZE" skip="$ROOT_START" count="$ROOT_SIZE" status=none
+          if command -v fsck.erofs >/dev/null 2>&1; then
+            fsck.erofs --extract="$W/extract" "$W/root.erofs" >/dev/null
+          else
+            mount -t erofs -o ro,loop "$W/root.erofs" "$W/mnt"
+            cp -a "$W/mnt/." "$W/extract/"
+            umount "$W/mnt"
+          fi
+
+          echo "=== 3. Enforce sysext invariants & merge /usr into ephemeral container ==="
+          for forbidden in etc usr/sbin usr/lib/os-release usr/share/glib-2.0/schemas; do
+            test ! -e "$W/extract/$forbidden" || { echo "ERROR: forbidden path /$forbidden in sysext" >&2; exit 1; }
+          done
+          collisions=0
+          while IFS= read -r -d '' file; do
+            rel="${file#"$W/extract"}"
+            if [ -e "$rel" ] || [ -L "$rel" ]; then
+              echo "COLLISION: $rel already exists in dakota" >&2
+              collisions=$((collisions + 1))
+            fi
+          done < <(find "$W/extract/usr" \( -type f -o -type l \) -print0)
+          test "$collisions" -eq 0 || { echo "ERROR: $collisions /usr collisions" >&2; exit 1; }
+          cp -a "$W/extract/usr/." /usr/
+          ldconfig
+          export DEVICE_LIB_PATH=/usr/lib/amdgcn/bitcode
+
+          echo "=== 4. Live Strix Halo (gfx1151) hardware checks ==="
+          ls -la /dev/kfd /dev/dri/
+          rocm_agent_enumerator | tee "$W/agents.txt"
+          grep -qx 'gfx1151' "$W/agents.txt" || { echo "ERROR: expected gfx1151 agent on Strix Halo node" >&2; exit 1; }
+          rocminfo | grep -E 'Name:\s+gfx|Marketing Name:' | head -n 12
+          amd-smi list
+          amd-smi static | head -n 30
+
+          echo "=== 5. Verify /dev/kfd 0666 rule & non-render amd-smi ==="
+          grep -q 'MODE="0666"' /usr/lib/udev/rules.d/71-amd-rocm-kfd.rules
+          if [ "$(stat -c '%a' /dev/kfd)" = "666" ]; then
+            echo "Testing amd-smi list as unprivileged UID 1000 (not in render group)..."
+            if command -v setpriv >/dev/null 2>&1; then
+              out="$(setpriv --reuid=1000 --regid=1000 --clear-groups amd-smi list 2>&1)"
+              echo "$out"
+              if grep -q 'Permission denied' <<< "$out"; then
+                echo "ERROR: amd-smi denied /dev/kfd for non-render user" >&2
+                exit 1
+              fi
+            fi
+          else
+            echo "NOTE: node host /dev/kfd is $(stat -c '%a' /dev/kfd); skipping unprivileged check"
+          fi
+
+          echo "=== 6. OpenCL ICD, CDI, amdgpu_top, docs & Brewfile checks ==="
+          clinfo --list | tee "$W/clinfo.txt"
+          grep -qiE 'AMD|gfx1151' "$W/clinfo.txt"
+          mkdir -p /run/cdi
+          amd-ctk cdi generate --output=/run/cdi/amd.json
+          amd-ctk cdi list | tee "$W/cdi.txt"
+          grep -q 'amd.com/gpu=all' "$W/cdi.txt"
+          amdgpu_top --dump | head -n 30 || true
+          test -s /usr/share/doc/amd-rocm/index.html
+          test "$(find /usr/share/doc/amd-rocm/runbooks -name '*.md' | wc -l)" -ge 20
+          test -f /usr/share/ublue-os/homebrew/preinstall.d/amd-rocm.Brewfile
+          test -f /usr/share/amd-rocm/quadlets/amd-device-metrics-exporter.container
+          amd-rocm-status
+
+          echo "=== 7. Live HIPRTC + COMGR + HIP GPU compute kernel test (gfx1151) ==="
+          python3 - <<'PY'
+          import ctypes, os, sys
+
+          hip = ctypes.CDLL("/usr/lib/x86_64-linux-gnu/libamdhip64.so.7")
+          hiprtc = ctypes.CDLL("/usr/lib/x86_64-linux-gnu/libhiprtc.so.7")
+
+          def ck(rc, fn):
+              if rc != 0:
+                  raise RuntimeError(f"{fn} failed with code {rc}")
+
+          src = rb'''
+          extern "C" __global__ void vadd(const float *a, const float *b, float *c, int n) {
+            int i = blockIdx.x * blockDim.x + threadIdx.x;
+            if (i < n) c[i] = a[i] + b[i];
+          }
+          '''
+          prog = ctypes.c_void_p()
+          ck(hiprtc.hiprtcCreateProgram(ctypes.byref(prog), src, b"vadd.hip", 0, None, None), "hiprtcCreateProgram")
+          opts = (ctypes.c_char_p * 1)(b"--offload-arch=gfx1151")
+          rc = hiprtc.hiprtcCompileProgram(prog, 1, opts)
+          if rc != 0:
+              log_sz = ctypes.c_size_t()
+              hiprtc.hiprtcGetProgramLogSize(prog, ctypes.byref(log_sz))
+              buf = ctypes.create_string_buffer(log_sz.value)
+              hiprtc.hiprtcGetProgramLog(prog, buf)
+              print(buf.value.decode("utf-8", "replace"), file=sys.stderr)
+              raise RuntimeError(f"hiprtcCompileProgram failed: {rc}")
+
+          code_sz = ctypes.c_size_t()
+          ck(hiprtc.hiprtcGetCodeSize(prog, ctypes.byref(code_sz)), "hiprtcGetCodeSize")
+          code = ctypes.create_string_buffer(code_sz.value)
+          ck(hiprtc.hiprtcGetCode(prog, code), "hiprtcGetCode")
+          ck(hiprtc.hiprtcDestroyProgram(ctypes.byref(prog)), "hiprtcDestroyProgram")
+
+          mod = ctypes.c_void_p()
+          ck(hip.hipModuleLoadData(ctypes.byref(mod), code), "hipModuleLoadData")
+          fn = ctypes.c_void_p()
+          ck(hip.hipModuleGetFunction(ctypes.byref(fn), mod, b"vadd"), "hipModuleGetFunction")
+
+          n = 1 << 16
+          nbytes = n * 4
+          ha = (ctypes.c_float * n)(*[1.25] * n)
+          hb = (ctypes.c_float * n)(*[2.75] * n)
+          hc = (ctypes.c_float * n)()
+          da, db, dc = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+          ck(hip.hipMalloc(ctypes.byref(da), ctypes.c_size_t(nbytes)), "hipMalloc(da)")
+          ck(hip.hipMalloc(ctypes.byref(db), ctypes.c_size_t(nbytes)), "hipMalloc(db)")
+          ck(hip.hipMalloc(ctypes.byref(dc), ctypes.c_size_t(nbytes)), "hipMalloc(dc)")
+          ck(hip.hipMemcpyHtoD(da, ha, ctypes.c_size_t(nbytes)), "hipMemcpyHtoD(a)")
+          ck(hip.hipMemcpyHtoD(db, hb, ctypes.c_size_t(nbytes)), "hipMemcpyHtoD(b)")
+
+          cn = ctypes.c_int(n)
+          args = (ctypes.c_void_p * 4)(
+              ctypes.cast(ctypes.byref(da), ctypes.c_void_p),
+              ctypes.cast(ctypes.byref(db), ctypes.c_void_p),
+              ctypes.cast(ctypes.byref(dc), ctypes.c_void_p),
+              ctypes.cast(ctypes.byref(cn), ctypes.c_void_p),
+          )
+          ck(hip.hipModuleLaunchKernel(fn, n // 256, 1, 1, 256, 1, 1, 0, None, args, None), "hipModuleLaunchKernel")
+          ck(hip.hipDeviceSynchronize(), "hipDeviceSynchronize")
+          ck(hip.hipMemcpyDtoH(hc, dc, ctypes.c_size_t(nbytes)), "hipMemcpyDtoH(c)")
+          max_err = max(abs(hc[i] - 4.0) for i in range(n))
+          print(f"HIPRTC + HIP vadd on gfx1151: {n} floats, max_err={max_err}")
+          assert max_err < 1e-6, f"unexpected error: {max_err}"
+          hip.hipFree(da); hip.hipFree(db); hip.hipFree(dc)
+          hip.hipModuleUnload(mod)
+          PY
+          echo "LIVE_GPU_TEST_PASSED"

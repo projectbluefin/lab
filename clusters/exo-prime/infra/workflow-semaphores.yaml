@@ -58,6 +58,8 @@
 #                        and performs plain-root disk unpack. One slot keeps
 #                        host resources bounded without contending for memory
 #                        or KVM acceleration.
+#   amd-sysext-gpu     — Serializes live AMD Strix Halo GPU sysext QA pods so
+#                        only one test claims an amd.com/gpu: 1 slot at a time.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -71,3 +73,4 @@ data:
   ghost-container-qa: "6"
   dakota-vm-boot: "1"
   bootc-migrate-e2e: "2"
+  amd-sysext-gpu: "1"

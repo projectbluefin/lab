@@ -1,4 +1,4 @@
-# Scoped MCP lab extension RBAC: Argo Workflows + KubeVirt, NO Secrets.
+# Scoped MCP lab extension RBAC: Nodes (read-only), Argo Workflows + KubeVirt, NO Secrets.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -6,6 +6,12 @@ metadata:
   labels:
     app.kubernetes.io/part-of: lab
 rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
   - apiGroups: ["argoproj.io"]
     resources: ["workflows"]
     verbs: ["get", "list", "watch", "create", "delete"]

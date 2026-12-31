@@ -97,6 +97,44 @@ data:
         add_header X-Cache-Status $upstream_cache_status always;
       }
 
+      location ~ ^/releases/download/testing/(SHA256SUMS(\.gpg)?)$ {
+        proxy_pass https://github.com/projectbluefin/server/releases/download/testing/$1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host github.com;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 15m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect_short;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
+      location ~ ^/releases/download/testing/(.+)$ {
+        proxy_pass https://github.com/projectbluefin/server/releases/download/testing/$1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host github.com;
+        proxy_cache os_releases;
+        proxy_cache_key "$uri";
+        proxy_cache_valid 200 30d;
+        proxy_cache_valid 404 1m;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 180s;
+        proxy_cache_lock_age 180s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_force_ranges on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie X-Accel-Expires;
+        proxy_intercept_errors on;
+        error_page 301 302 307 = @follow_redirect;
+        add_header X-Cache-Status $upstream_cache_status always;
+      }
+
       location ~ ^/releases/download/(v[0-9A-Za-z._-]+)/(.*)$ {
         proxy_pass https://github.com/projectbluefin/server/releases/download/$1/$2;
         proxy_ssl_server_name on;
@@ -237,7 +275,7 @@ spec:
   template:
     metadata:
       annotations:
-        lab.projectbluefin.io/config-version: "4"
+        lab.projectbluefin.io/config-version: "5"
       labels:
         app: os-update-cache
         app.kubernetes.io/part-of: lab

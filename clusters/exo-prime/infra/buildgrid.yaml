@@ -703,6 +703,7 @@ spec:
               set -euo pipefail
               ulimit -n 262144
               mkdir -p /var/lib/buildbox/casd /run/casd
+              rm -rf /var/lib/buildbox/casd/cas/tmp/*
               buildbox-casd \
                 --bind=unix:/run/casd/casd.sock \
                 --cas-remote="${CAS_URL}" \

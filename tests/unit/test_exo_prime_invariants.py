@@ -48,6 +48,35 @@ def test_os_update_cache_does_not_pin_latest_releases_for_30d():
     assert "30d" not in match.group(1), "mutable /releases/latest/download/ must not cache for 30d"
 
 
+def test_os_update_cache_testing_tag_short_caches_sha256sums_before_artifacts():
+    text = (EXO_PRIME / "infra/os-update-cache.yaml").read_text(encoding="utf-8")
+    sha_match = re.search(
+        r"location\s*~\s*\^/releases/download/testing/\(SHA256SUMS\(\\\.gpg\)\?\)\$\s*\{([^}]*)\}",
+        text,
+        re.S,
+    )
+    art_match = re.search(
+        r"location\s*~\s*\^/releases/download/testing/\(\.\+\)\$\s*\{([^}]*)\}",
+        text,
+        re.S,
+    )
+    assert sha_match, "expected /releases/download/testing/(SHA256SUMS(.gpg)?) location block"
+    assert art_match, "expected /releases/download/testing/(.+) location block"
+    assert sha_match.start() < art_match.start(), "SHA256SUMS location must precede artifact catch-all"
+    assert "30d" not in sha_match.group(1), "mutable testing SHA256SUMS must not cache for 30d"
+    assert "@follow_redirect_short" in sha_match.group(1)
+    assert "30d" in art_match.group(1), "versioned testing artifacts should cache for 30d"
+
+
+def test_buildgrid_worker_purges_cas_tmp_on_startup():
+    docs = _docs("infra/buildgrid.yaml")
+    worker = next(d for d in docs if d["kind"] == "StatefulSet" and d["metadata"]["name"] == "worker")
+    args0 = worker["spec"]["template"]["spec"]["containers"][0]["args"][0]
+    purge = "rm -rf /var/lib/buildbox/casd/cas/tmp/*"
+    assert purge in args0, f"expected {purge!r} in buildgrid worker startup script"
+    assert args0.index(purge) < args0.index("buildbox-casd"), "cas/tmp purge must run before buildbox-casd starts"
+
+
 def test_bst_build_re_does_not_use_default_argo_service_account():
     doc = _docs("workflow-templates/bst-build-re.yaml")[0]
     build_tmpl = next(t for t in doc["spec"]["templates"] if t["name"] == "build")
